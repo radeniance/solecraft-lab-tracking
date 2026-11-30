@@ -4,9 +4,9 @@ import { STAGE_LABELS } from '../../lib/formatters';
 export function WorkflowBadge({ workflow }: { workflow: WorkflowType }) {
   return (
     <span
-      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+      className={`inline-flex items-center px-2 py-0.5 rounded-[4px] font-mono text-[10px] font-bold uppercase tracking-[0.1em] border ${
         workflow === 'CUSTOM'
-          ? 'bg-accent/15 text-accent border-accent/40'
+          ? 'bg-accent/12 text-accent border-accent/35'
           : 'bg-workshop-elevated text-workshop-muted border-workshop-border'
       }`}
     >
@@ -16,15 +16,25 @@ export function WorkflowBadge({ workflow }: { workflow: WorkflowType }) {
 }
 
 export function StageBadge({ stage }: { stage: Stage }) {
-  const tone =
+  const dotColor =
     stage === 'READY_FOR_PICKUP' || stage === 'PICKED_UP'
-      ? 'bg-status-ready/15 text-status-ready border-status-ready/40'
+      ? 'bg-status-ready'
       : stage === 'SKETCH_BASECOAT'
-        ? 'bg-accent/15 text-accent border-accent/40'
-        : 'bg-workshop-elevated text-workshop-text border-workshop-border';
+        ? 'bg-accent'
+        : 'bg-workshop-muted';
+
+  const textTone =
+    stage === 'READY_FOR_PICKUP' || stage === 'PICKED_UP'
+      ? 'text-status-ready border-status-ready/30 bg-status-ready/8'
+      : stage === 'SKETCH_BASECOAT'
+        ? 'text-accent border-accent/35 bg-accent/10'
+        : 'text-workshop-text border-workshop-border bg-workshop-elevated';
 
   return (
-    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${tone}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-semibold border ${textTone}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
       {STAGE_LABELS[stage]}
     </span>
   );
@@ -41,22 +51,25 @@ export function ApprovalBadge({
 
   if (status === 'WAITING_APPROVAL') {
     return (
-      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-status-waiting/15 text-status-waiting border-status-waiting/40">
-        Menunggu Approval
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-semibold border bg-status-waiting/10 text-status-waiting border-status-waiting/35">
+        <span className="w-1.5 h-1.5 rounded-full bg-status-waiting" />
+        MENUNGGU APPROVAL
       </span>
     );
   }
   if (status === 'REVISION_REQUESTED') {
     return (
-      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold border bg-status-danger/15 text-status-danger border-status-danger/45">
-        Minta Revisi ({revisionCount}/2)
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-bold border bg-status-danger/12 text-status-danger border-status-danger/45">
+        <span className="w-1.5 h-1.5 rounded-full bg-status-danger" />
+        REVISI {revisionCount}/2
       </span>
     );
   }
   if (status === 'APPROVED') {
     return (
-      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-status-ready/15 text-status-ready border-status-ready/40">
-        Disetujui Customer
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-semibold border bg-status-ready/10 text-status-ready border-status-ready/35">
+        <span className="w-1.5 h-1.5 rounded-full bg-status-ready" />
+        DISETUJUI
       </span>
     );
   }

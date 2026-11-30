@@ -247,6 +247,25 @@ export const adminApi = {
       getStaffToken()
     ),
 
+  updateOrderItem: (
+    itemId: number,
+    payload: {
+      shoe_brand_model?: string;
+      shoe_size?: string;
+      initial_color?: string;
+      special_notes?: string;
+      services?: ServiceCode[];
+    }
+  ) =>
+    request<{ message: string; item: OrderItem }>(
+      `/admin/items/${itemId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+      getStaffToken()
+    ),
+
   pickupItem: (itemId: number) =>
     request<{ message: string; item: OrderItem }>(
       `/admin/items/${itemId}/pickup`,

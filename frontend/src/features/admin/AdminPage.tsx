@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Ban,
@@ -6,10 +7,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  History,
+  ExternalLink,
   Loader2,
   MessageCircle,
   PackageCheck,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -18,12 +20,13 @@ import {
 import { StaffTopBar } from '../../components/layout/StaffTopBar';
 import { ApprovalBadge, StageBadge, WorkflowBadge } from '../../components/ui/Badges';
 import { PhotoLightbox } from '../../components/ui/PhotoLightbox';
+import { StageStepper } from '../../components/ui/StageStepper';
 import { CreateOrderModal } from './CreateOrderModal';
+import { EditOrderModal } from './EditOrderModal';
 import { StaffSettingsModal } from './StaffSettingsModal';
 import { adminApi, ApiError } from '../../api/client';
 import {
   formatDateTimeID,
-  formatRelativeTimeID,
   SERVICE_LABELS,
   STAGE_LABELS,
 } from '../../lib/formatters';
@@ -56,9 +59,13 @@ export function AdminPage() {
   });
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expandedLogs, setExpandedLogs] = useState<Record<number, boolean>>({});
-  const [lightboxPhoto, setLightboxPhoto] = useState<ItemPhoto | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    photo: ItemPhoto;
+    title: string;
+  } | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -161,21 +168,28 @@ export function AdminPage() {
     }
   };
 
-  const queueTabs: Array<{
+  const telemetryCells: Array<{
     key: AdminQueueTab;
     label: string;
-    badge?: number;
-    tone?: 'accent' | 'danger' | 'ready';
+    value: number;
+    accentClass: string;
   }> = [
-    { key: 'NEEDS_WA', label: 'Perlu Kirim WA', badge: counts.needs_wa, tone: 'accent' },
+    { key: 'NEEDS_WA', label: 'PERLU KIRIM WA', value: counts.needs_wa, accentClass: 'text-accent' },
     {
       key: 'REVISION_REQUESTED',
-      label: 'Minta Revisi',
-      badge: counts.revision_requested,
-      tone: 'danger',
+      label: 'MINTA REVISI',
+      value: counts.revision_requested,
+      accentClass: 'text-status-danger',
     },
-    { key: 'ACTIVE', label: 'Aktif Workshop', badge: counts.active_workshop },
-    { key: 'READY', label: 'Siap Ambil', badge: counts.ready_for_pickup, tone: 'ready' },
+    { key: 'ACTIVE', label: 'AKTIF BENGKEL', value: counts.active_workshop, accentClass: 'text-workshop-text' },
+    { key: 'READY', label: 'SIAP AMBIL', value: counts.ready_for_pickup, accentClass: 'text-status-ready' },
+  ];
+
+  const queueTabs: Array<{ key: AdminQueueTab; label: string; badge?: number }> = [
+    { key: 'ACTIVE', label: 'Aktif', badge: counts.active_workshop },
+    { key: 'NEEDS_WA', label: 'Perlu WA', badge: counts.needs_wa },
+    { key: 'REVISION_REQUESTED', label: 'Revisi', badge: counts.revision_requested },
+    { key: 'READY', label: 'Siap Ambil', badge: counts.ready_for_pickup },
     { key: 'COMPLETED', label: 'Selesai', badge: counts.completed },
     { key: 'ALL', label: 'Semua' },
     { key: 'CANCELLED', label: 'Dibatalkan' },
@@ -186,501 +200,523 @@ export function AdminPage() {
       <StaffTopBar active="admin" />
 
       {toast && (
-        <div className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-40">
+        <div className="fixed bottom-4 inset-x-4 sm:left-auto sm:right-4 sm:w-96 z-40">
           <div
-            className={`rounded-xl px-4 py-3.5 shadow-2xl border text-sm font-semibold flex items-center gap-2.5 ${
+            className={`rounded-md px-4 py-3 border text-sm font-medium flex items-center gap-2.5 bg-workshop-surface ${
               toast.type === 'ok'
-                ? 'bg-workshop-surface border-status-ready/60 text-status-ready'
-                : 'bg-workshop-surface border-status-danger/60 text-status-danger'
+                ? 'border-status-ready/45 border-l-2 border-l-status-ready text-status-ready'
+                : 'border-status-danger/45 border-l-2 border-l-status-danger text-status-danger'
             }`}
           >
             {toast.type === 'ok' ? (
-              <CheckCircle2 className="h-5 w-5 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
             ) : (
-              <AlertTriangle className="h-5 w-5 shrink-0" />
+              <AlertTriangle className="h-4 w-4 shrink-0" />
             )}
             <span>{toast.text}</span>
           </div>
         </div>
       )}
 
-      <main className="max-w-6xl mx-auto px-4 pt-5">
-        {/* Top Action Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+      <main className="max-w-6xl mx-auto px-4 pt-6 space-y-5">
+        {/* Header Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-bold text-workshop-text tracking-tight">
-              Admin Dashboard
-            </h1>
-            <p className="text-xs text-workshop-muted">
-              Kelola order multi-sepatu, antrean WA customer, approval, dan serah terima.
+            <p className="font-mono text-[10px] tracking-[0.14em] uppercase text-workshop-subtle">
+              SOLECRAFT LAB // ADMIN DISPATCH
             </p>
+            <h1 className="font-display text-2xl font-bold text-workshop-text tracking-tight mt-0.5">
+              Kontrol Operasional Order
+            </h1>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="h-11 px-3.5 rounded-xl bg-workshop-surface hover:bg-workshop-elevated border border-workshop-border text-xs sm:text-sm font-semibold text-workshop-text flex items-center gap-1.5 cursor-pointer"
+              className="h-11 px-3.5 rounded-md bg-workshop-surface hover:bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-text flex items-center gap-1.5 cursor-pointer"
             >
               <Settings className="h-4 w-4 text-workshop-muted" />
-              Staff &amp; Nota
+              <span>Staff &amp; No. Nota</span>
             </button>
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="h-11 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-accent/20"
+              className="h-11 px-4 rounded-md bg-accent hover:bg-accent-hover text-workshop-bg font-display text-xs sm:text-sm font-bold uppercase tracking-wide flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="h-4 w-4" />
-              Order Baru
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+              <span>Order Baru</span>
             </button>
           </div>
         </div>
 
-        {/* Summary KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-          <button
-            type="button"
-            onClick={() => setQueue('NEEDS_WA')}
-            className="text-left rounded-2xl bg-workshop-surface border border-workshop-border hover:border-accent/60 p-4 transition-colors cursor-pointer"
-          >
-            <p className="text-xs font-semibold text-workshop-muted">Perlu Kirim WA</p>
-            <p className="font-display text-3xl font-bold text-accent mt-1">{counts.needs_wa}</p>
-          </button>
-          <button
-            type="button"
-            onClick={() => setQueue('REVISION_REQUESTED')}
-            className="text-left rounded-2xl bg-workshop-surface border border-workshop-border hover:border-status-danger/60 p-4 transition-colors cursor-pointer"
-          >
-            <p className="text-xs font-semibold text-workshop-muted">Permintaan Revisi</p>
-            <p className="font-display text-3xl font-bold text-status-danger mt-1">
-              {counts.revision_requested}
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => setQueue('ACTIVE')}
-            className="text-left rounded-2xl bg-workshop-surface border border-workshop-border hover:border-workshop-muted p-4 transition-colors cursor-pointer"
-          >
-            <p className="text-xs font-semibold text-workshop-muted">Order Aktif</p>
-            <p className="font-display text-3xl font-bold text-workshop-text mt-1">
-              {counts.active_workshop}
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => setQueue('READY')}
-            className="text-left rounded-2xl bg-workshop-surface border border-workshop-border hover:border-status-ready/60 p-4 transition-colors cursor-pointer"
-          >
-            <p className="text-xs font-semibold text-workshop-muted">Siap Ambil</p>
-            <p className="font-display text-3xl font-bold text-status-ready mt-1">
-              {counts.ready_for_pickup}
-            </p>
-          </button>
-        </div>
-
-        {/* Search & Queue Tabs */}
-        <div className="flex items-center gap-2 mb-3">
-          <div className="relative flex-1">
-            <Search className="h-4 w-4 text-workshop-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari SC-084, nama customer, nomor WA, atau merk sepatu..."
-              className="w-full h-11 pl-10 pr-4 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text placeholder:text-workshop-muted focus:outline-none focus:border-accent"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={fetchOrders}
-            disabled={loading}
-            className="h-11 w-11 rounded-xl bg-workshop-surface border border-workshop-border flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer shrink-0"
-            title="Muat ulang"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-accent' : ''}`} />
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3 mb-3">
-          {queueTabs.map((tab) => {
-            const active = queue === tab.key;
+        {/* Flush 4-Cell Operational Telemetry Bar */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 rounded-lg bg-workshop-surface border border-workshop-border divide-y lg:divide-y-0 divide-x divide-workshop-border overflow-hidden">
+          {telemetryCells.map((cell) => {
+            const isSelected = queue === cell.key;
             return (
               <button
-                key={tab.key}
+                key={cell.key}
                 type="button"
-                onClick={() => setQueue(tab.key)}
-                className={`h-9 px-3.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                  active
-                    ? 'bg-accent text-white border-accent'
-                    : 'bg-workshop-surface text-workshop-muted border-workshop-border hover:text-workshop-text'
+                onClick={() => setQueue(cell.key)}
+                className={`text-left px-4 py-3.5 transition-colors cursor-pointer relative ${
+                  isSelected ? 'bg-workshop-elevated' : 'hover:bg-workshop-elevated/50'
                 }`}
               >
-                {tab.label}
-                {typeof tab.badge === 'number' && tab.badge > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                      active
-                        ? 'bg-black/25 text-white'
-                        : tab.tone === 'danger'
-                          ? 'bg-status-danger/20 text-status-danger'
-                          : tab.tone === 'accent'
-                            ? 'bg-accent/20 text-accent'
-                            : tab.tone === 'ready'
-                              ? 'bg-status-ready/20 text-status-ready'
-                              : 'bg-workshop-elevated text-workshop-text'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
+                {isSelected && (
+                  <span className="absolute inset-x-0 top-0 h-0.5 bg-accent" />
                 )}
+                <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-workshop-muted">
+                  {cell.label}
+                </p>
+                <p className={`font-mono text-2xl sm:text-3xl font-bold mt-1 ${cell.accentClass}`}>
+                  {String(cell.value).padStart(2, '0')}
+                </p>
               </button>
             );
           })}
         </div>
 
-        {/* Orders List */}
+        {/* Search + Clean Underline Queue Tabs */}
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="h-4 w-4 text-workshop-subtle absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari SC-084, nama customer, nomor WA, atau merk sepatu..."
+                className="w-full h-11 pl-10 pr-4 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text placeholder:text-workshop-subtle focus:outline-none focus:border-accent"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={fetchOrders}
+              disabled={loading}
+              className="h-11 w-11 rounded-md bg-workshop-surface hover:bg-workshop-elevated border border-workshop-border flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer shrink-0"
+              title="Muat ulang"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-accent' : ''}`} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 border-b border-workshop-border overflow-x-auto no-scrollbar">
+            {queueTabs.map((tab) => {
+              const active = queue === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setQueue(tab.key)}
+                  className={`h-10 px-3.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
+                    active
+                      ? 'border-accent text-workshop-text'
+                      : 'border-transparent text-workshop-muted hover:text-workshop-text'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span className="font-mono text-[10px] text-workshop-subtle">
+                      ({tab.badge})
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Orders Dispatch Board */}
         {loading && orders.length === 0 ? (
-          <div className="py-16 flex flex-col items-center justify-center text-workshop-muted gap-3">
-            <Loader2 className="h-8 w-8 animate-spin text-accent" />
+          <div className="py-16 flex flex-col items-center justify-center gap-3 text-workshop-muted">
+            <Loader2 className="h-7 w-7 animate-spin text-accent" />
             <p className="text-sm">Memuat daftar order...</p>
           </div>
         ) : orders.length === 0 ? (
-          <div className="rounded-2xl bg-workshop-surface border border-workshop-border p-10 text-center">
-            <p className="font-semibold text-workshop-text">Tidak ada order di antrean ini</p>
-            <p className="text-xs text-workshop-muted mt-1">
-              Semua notifikasi beres atau coba ganti filter di atas.
+          <div className="rounded-lg bg-workshop-surface border border-workshop-border p-10 text-center space-y-1">
+            <p className="font-display font-semibold text-workshop-text">
+              Tidak ada order di antrean ini
+            </p>
+            <p className="text-xs text-workshop-muted">
+              Klik &ldquo;Order Baru&rdquo; di kanan atas atau pilih tab filter lain.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
             {orders.map((order) => {
+              const totalShoes = order.items.length;
               const readyCount = order.items.filter(
                 (it) => it.current_stage === 'READY_FOR_PICKUP'
               ).length;
               const pickedCount = order.items.filter(
                 (it) => it.current_stage === 'PICKED_UP'
               ).length;
-              const isCancelled = order.status === 'CANCELLED';
+              const hasRevision = order.items.some(
+                (it) => it.approval_status === 'REVISION_REQUESTED'
+              );
+              const isExpanded = !!expandedLogs[order.id];
+
+              const leftRail =
+                order.status === 'CANCELLED'
+                  ? 'border-l-[3px] border-l-workshop-subtle opacity-70'
+                  : hasRevision
+                    ? 'border-l-[3px] border-l-status-danger'
+                    : order.pending_order_wa ||
+                        order.items.some((it) => it.pending_wa_event !== null)
+                      ? 'border-l-[3px] border-l-accent'
+                      : readyCount > 0
+                        ? 'border-l-[3px] border-l-status-ready'
+                        : 'border-l-[3px] border-l-workshop-border';
 
               return (
                 <section
                   key={order.id}
-                  className={`rounded-2xl bg-workshop-surface border overflow-hidden ${
-                    isCancelled ? 'border-workshop-border opacity-75' : 'border-workshop-border'
-                  }`}
+                  className={`rounded-lg bg-workshop-surface border border-workshop-border ${leftRail} overflow-hidden`}
                 >
-                  {/* Order Header */}
-                  <div className="p-4 sm:p-5 border-b border-workshop-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div>
+                  {/* Order Top Header Strip */}
+                  <div className="px-4 sm:px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-workshop-border">
+                    <div className="space-y-1">
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="font-mono text-lg font-bold text-accent">
+                        <span className="font-mono text-lg font-bold text-accent tracking-tight">
                           {order.order_code}
                         </span>
-                        <span className="font-display font-bold text-base text-workshop-text">
+                        <span className="font-display text-base font-bold text-workshop-text">
                           {order.customer_name}
                         </span>
-                        <span className="font-mono text-xs text-workshop-muted">
-                          +{order.customer_phone} (4 digit: {order.customer_phone_last4})
+                        <span className="font-mono text-[11px] text-workshop-muted">
+                          +{order.customer_phone} · PIN {order.customer_phone_last4}
                         </span>
-                        {isCancelled && (
-                          <span className="px-2 py-0.5 rounded bg-status-danger/20 text-status-danger text-[10px] font-bold uppercase">
-                            Dibatalkan
+                        {order.status === 'CANCELLED' ? (
+                          <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-[4px] bg-status-danger/12 text-status-danger border border-status-danger/40">
+                            DIBATALKAN
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[11px] text-workshop-muted">
+                            · {readyCount + pickedCount}/{totalShoes} Siap Ambil
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-workshop-muted mt-1">
-                        {order.items.length} sepatu · {readyCount} Siap Ambil · {pickedCount} Sudah
-                        Diambil · Dibuat {formatDateTimeID(order.created_at)}
+                      <p className="font-mono text-[11px] text-workshop-subtle">
+                        Masuk: {formatDateTimeID(order.created_at)}
+                        {order.last_wa_notified_at
+                          ? ` · WA Nota: ${formatDateTimeID(order.last_wa_notified_at)}`
+                          : ''}
                       </p>
-                      {isCancelled && order.cancel_reason && (
-                        <p className="text-xs text-status-danger mt-1">
-                          Alasan: {order.cancel_reason}
-                        </p>
-                      )}
                     </div>
 
-                    {/* Order-Level Quick Actions */}
-                    {!isCancelled && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleOpenWAAndAck(
-                              buildOrderCreatedWAUrl(order),
-                              'ORDER',
-                              order.id,
-                              `WA Order Baru (${order.order_code}) tercatat terkirim`
-                            )
-                          }
-                          className={`h-9 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
-                            order.pending_order_wa
-                              ? 'bg-status-ready text-black border-status-ready hover:bg-status-ready/90'
-                              : 'bg-workshop-elevated text-workshop-muted border-workshop-border hover:text-workshop-text'
-                          }`}
-                        >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          {order.pending_order_wa ? 'WA Order Baru' : 'Kirim Ulang WA Nota'}
-                        </button>
-
-                        {readyCount > 0 && (
+                    {/* Order-Level Action Controls */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {order.status === 'ACTIVE' && (
+                        <>
                           <button
                             type="button"
-                            disabled={busyKey === `pickup-order-${order.id}`}
-                            onClick={() => handlePickupAll(order)}
-                            className="h-9 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            onClick={() =>
+                              handleOpenWAAndAck(
+                                buildOrderCreatedWAUrl(order),
+                                'ORDER',
+                                order.id,
+                                `WA Nota ${order.order_code} tercatat`
+                              )
+                            }
+                            className={`h-9 px-3 rounded-[4px] text-xs font-bold flex items-center gap-1.5 border cursor-pointer ${
+                              order.pending_order_wa
+                                ? 'bg-accent border-accent text-workshop-bg'
+                                : 'bg-workshop-elevated border-workshop-border text-workshop-text hover:border-workshop-muted'
+                            }`}
                           >
-                            <CheckCheck className="h-4 w-4" />
-                            Tandai Semua Diambil ({readyCount})
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>
+                              {order.pending_order_wa ? 'Kirim WA Nota' : 'WA Nota'}
+                            </span>
                           </button>
-                        )}
 
-                        {pickedCount === 0 && (
-                          <button
-                            type="button"
-                            disabled={busyKey === `cancel-${order.id}`}
-                            onClick={() => handleCancelOrder(order)}
-                            className="h-9 px-2.5 rounded-lg bg-workshop-elevated hover:bg-status-danger/15 hover:text-status-danger border border-workshop-border text-workshop-muted text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                            title="Batalkan order"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                            Batalkan
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Shoe Items inside Order */}
-                  <div className="divide-y divide-workshop-border">
-                    {order.items.map((item) => {
-                      const logsOpen = !!expandedLogs[item.id];
-                      const needsApprovalWA = item.pending_wa_event === 'APPROVAL_NEEDED';
-                      const needsReadyWA = item.pending_wa_event === 'READY_FOR_PICKUP';
-
-                      return (
-                        <div key={item.id} className="p-4 sm:p-5 bg-workshop-surface">
-                          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
-                            {/* Left: Shoe Info */}
-                            <div className="space-y-2 flex-1 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-mono text-xs text-workshop-muted">
-                                  #{item.item_index}
-                                </span>
-                                <h3 className="font-display font-bold text-base text-workshop-text">
-                                  {item.shoe_brand_model}
-                                </h3>
-                                <span className="text-xs text-workshop-muted">
-                                  Size {item.shoe_size} · {item.initial_color}
-                                </span>
-                                <WorkflowBadge workflow={item.workflow_type} />
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <StageBadge stage={item.current_stage} />
-                                <ApprovalBadge
-                                  status={item.approval_status}
-                                  revisionCount={item.revision_count}
-                                />
-                                {item.services.map((srv) => (
-                                  <span
-                                    key={srv}
-                                    className="px-2 py-0.5 rounded bg-workshop-elevated text-[11px] text-workshop-muted border border-workshop-border"
-                                  >
-                                    {SERVICE_LABELS[srv] || srv}
-                                  </span>
-                                ))}
-                              </div>
-
-                              {item.special_notes && (
-                                <p className="text-xs text-workshop-muted">
-                                  <strong className="text-workshop-text">Catatan:</strong>{' '}
-                                  {item.special_notes}
-                                </p>
-                              )}
-
-                              {item.approval_status === 'REVISION_REQUESTED' &&
-                                item.latest_revision_note && (
-                                  <div className="rounded-xl bg-status-danger/15 border border-status-danger/45 px-3 py-2 text-xs text-workshop-text">
-                                    <span className="font-bold text-status-danger uppercase mr-1.5">
-                                      Revisi #{item.revision_count}/2:
-                                    </span>
-                                    "{item.latest_revision_note}"
-                                  </div>
-                                )}
-
-                              {item.last_wa_notified_at && (
-                                <p className="text-[11px] text-workshop-muted">
-                                  Terakhir dikabari WA: {formatRelativeTimeID(item.last_wa_notified_at)}
-                                </p>
-                              )}
-                            </div>
-
-                            {/* Right: Per-Item WA & Handover Buttons */}
-                            {!isCancelled && (
-                              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                {item.current_stage === 'SKETCH_BASECOAT' &&
-                                  item.approval_status === 'WAITING_APPROVAL' && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleOpenWAAndAck(
-                                          buildApprovalNeededWAUrl(order, item),
-                                          'ITEM',
-                                          item.id,
-                                          `WA Minta Approval (${item.shoe_brand_model}) tercatat terkirim`
-                                        )
-                                      }
-                                      className={`h-9 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
-                                        needsApprovalWA
-                                          ? 'bg-status-waiting text-black border-status-waiting hover:bg-status-waiting/90'
-                                          : 'bg-workshop-elevated text-workshop-text border-workshop-border'
-                                      }`}
-                                    >
-                                      <MessageCircle className="h-3.5 w-3.5" />
-                                      {needsApprovalWA ? 'WA Minta Approval' : 'Kirim Ulang WA Approval'}
-                                    </button>
-                                  )}
-
-                                {item.current_stage === 'READY_FOR_PICKUP' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleOpenWAAndAck(
-                                          buildReadyForPickupWAUrl(order, item),
-                                          'ITEM',
-                                          item.id,
-                                          `WA Siap Ambil (${item.shoe_brand_model}) tercatat terkirim`
-                                        )
-                                      }
-                                      className={`h-9 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
-                                        needsReadyWA
-                                          ? 'bg-status-ready text-black border-status-ready hover:bg-status-ready/90'
-                                          : 'bg-workshop-elevated text-workshop-text border-workshop-border'
-                                      }`}
-                                    >
-                                      <MessageCircle className="h-3.5 w-3.5" />
-                                      {needsReadyWA ? 'WA Siap Ambil' : 'Kirim Ulang WA Ambil'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyKey === `pickup-item-${item.id}`}
-                                      onClick={() => handlePickupItem(item)}
-                                      className="h-9 px-3 rounded-lg bg-workshop-elevated hover:bg-status-ready/20 hover:text-status-ready border border-workshop-border text-workshop-text text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                                    >
-                                      <PackageCheck className="h-4 w-4" />
-                                      Sudah Diambil
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Photos & Audit Trail Toggle */}
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                              {(item.photos || []).map((photo) => (
-                                <button
-                                  key={photo.id}
-                                  type="button"
-                                  onClick={() => setLightboxPhoto(photo)}
-                                  className="h-12 w-12 rounded-lg overflow-hidden border border-workshop-border hover:border-accent cursor-pointer shrink-0"
-                                >
-                                  <img
-                                    src={photo.public_url}
-                                    alt={STAGE_LABELS[photo.stage]}
-                                    loading="lazy"
-                                    className="h-full w-full object-cover"
-                                  />
-                                </button>
-                              ))}
-                            </div>
-
+                          {readyCount > 0 && (
                             <button
                               type="button"
-                              onClick={() =>
-                                setExpandedLogs((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
-                              }
-                              className="text-xs font-semibold text-workshop-muted hover:text-workshop-text inline-flex items-center gap-1 cursor-pointer"
+                              disabled={busyKey === `pickup-order-${order.id}`}
+                              onClick={() => handlePickupAll(order)}
+                              className="h-9 px-3 rounded-[4px] bg-status-ready hover:opacity-90 text-workshop-bg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                             >
-                              <History className="h-3.5 w-3.5" />
-                              Riwayat &amp; Audit Log ({(item.stage_logs || []).length})
-                              {logsOpen ? (
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              )}
+                              <CheckCheck className="w-3.5 h-3.5" />
+                              <span>Tandai Semua Diambil ({readyCount})</span>
                             </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setEditingOrder(order)}
+                            className="h-9 px-3 rounded-[4px] bg-workshop-elevated hover:bg-workshop-border border border-workshop-border text-xs font-medium text-workshop-text flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-workshop-muted" />
+                            <span>Edit</span>
+                          </button>
+                        </>
+                      )}
+
+                      <Link
+                        to={`/track/${order.order_code}`}
+                        target="_blank"
+                        className="h-9 px-2.5 rounded-[4px] bg-workshop-elevated hover:bg-workshop-border border border-workshop-border text-xs font-medium text-workshop-muted hover:text-workshop-text flex items-center gap-1"
+                        title="Buka halaman tracking publik"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Publik</span>
+                      </Link>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedLogs((prev) => ({
+                            ...prev,
+                            [order.id]: !prev[order.id],
+                          }))
+                        }
+                        className="h-9 px-2.5 rounded-[4px] bg-workshop-elevated hover:bg-workshop-border border border-workshop-border text-xs font-medium text-workshop-text flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Log</span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Flat Hairline-Divided Shoe Rows (Zero Box-in-Box Clutter) */}
+                  <div className="divide-y divide-workshop-border">
+                    {order.items.map((item) => {
+                      const needsApprovalWA =
+                        item.pending_wa_event === 'APPROVAL_NEEDED' ||
+                        (item.current_stage === 'SKETCH_BASECOAT' &&
+                          item.approval_status === 'WAITING_APPROVAL');
+                      const needsReadyWA =
+                        item.pending_wa_event === 'READY_FOR_PICKUP' ||
+                        item.current_stage === 'READY_FOR_PICKUP';
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={`px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                            item.approval_status === 'REVISION_REQUESTED'
+                              ? 'bg-status-danger/[0.06]'
+                              : ''
+                          }`}
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono text-xs text-workshop-subtle">
+                                #{item.item_index}
+                              </span>
+                              <span className="text-sm font-semibold text-workshop-text">
+                                {item.shoe_brand_model}
+                              </span>
+                              <span className="font-mono text-[11px] text-workshop-muted">
+                                Size {item.shoe_size} · {item.initial_color}
+                              </span>
+                              <WorkflowBadge workflow={item.workflow_type} />
+                              <StageBadge stage={item.current_stage} />
+                              <ApprovalBadge
+                                status={item.approval_status}
+                                revisionCount={item.revision_count}
+                              />
+                            </div>
+
+                            <p className="text-xs text-workshop-muted">
+                              {item.services
+                                .map((s) => SERVICE_LABELS[s] || s)
+                                .join(' · ')}
+                              {item.special_notes ? ` — "${item.special_notes}"` : ''}
+                            </p>
+
+                            {item.approval_status === 'REVISION_REQUESTED' &&
+                              item.latest_revision_note && (
+                                <p className="text-xs text-status-danger font-medium pt-0.5 flex items-start gap-1.5">
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                  <span>
+                                    Catatan Revisi #{item.revision_count}/2: &ldquo;
+                                    {item.latest_revision_note}&rdquo;
+                                  </span>
+                                </p>
+                              )}
                           </div>
 
-                          {logsOpen && (
-                            <div className="mt-3 rounded-xl bg-workshop-bg border border-workshop-border p-3.5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                              <div>
-                                <p className="font-bold uppercase tracking-wider text-[10px] text-workshop-muted mb-2">
-                                  Log Progres Teknisi
-                                </p>
-                                <div className="space-y-2">
-                                  {(item.stage_logs || []).map((log) => (
-                                    <div key={log.id} className="border-l-2 border-workshop-border pl-2.5">
-                                      <p className="font-semibold text-workshop-text">
-                                        {STAGE_LABELS[log.to_stage]}{' '}
-                                        {log.actor_name && (
-                                          <span className="font-normal text-workshop-muted">
-                                            oleh {log.actor_name}
-                                          </span>
-                                        )}
-                                      </p>
-                                      {log.note && (
-                                        <p className="text-workshop-muted">{log.note}</p>
-                                      )}
-                                      <p className="text-[10px] text-workshop-muted/80">
-                                        {formatDateTimeID(log.created_at)}
-                                      </p>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
+                          {/* Contextual Item WA & Pickup Actions */}
+                          {order.status === 'ACTIVE' && (
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {needsApprovalWA && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleOpenWAAndAck(
+                                      buildApprovalNeededWAUrl(order, item),
+                                      'ITEM',
+                                      item.id,
+                                      `WA Minta Approval (${item.shoe_brand_model}) tercatat`
+                                    )
+                                  }
+                                  className={`h-9 px-3 rounded-[4px] text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                                    item.pending_wa_event === 'APPROVAL_NEEDED'
+                                      ? 'bg-accent text-workshop-bg'
+                                      : 'bg-workshop-elevated border border-workshop-border text-workshop-text'
+                                  }`}
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>
+                                    {item.pending_wa_event === 'APPROVAL_NEEDED'
+                                      ? 'Kirim WA Approval'
+                                      : 'WA Approval'}
+                                  </span>
+                                </button>
+                              )}
 
-                              <div>
-                                <p className="font-bold uppercase tracking-wider text-[10px] text-workshop-muted mb-2">
-                                  Audit Persetujuan Customer
-                                </p>
-                                {!item.approval_logs || item.approval_logs.length === 0 ? (
-                                  <p className="text-workshop-muted">Belum ada catatan persetujuan.</p>
-                                ) : (
-                                  <div className="space-y-2">
-                                    {item.approval_logs.map((al) => (
-                                      <div
-                                        key={al.id}
-                                        className={`border-l-2 pl-2.5 ${
-                                          al.action === 'APPROVED'
-                                            ? 'border-status-ready'
-                                            : 'border-status-danger'
-                                        }`}
-                                      >
-                                        <p className="font-semibold text-workshop-text">
-                                          {al.action === 'APPROVED'
-                                            ? 'Disetujui Customer'
-                                            : `Minta Revisi #${al.revision_number}`}
-                                        </p>
-                                        {al.note && (
-                                          <p className="text-workshop-muted">"{al.note}"</p>
-                                        )}
-                                        <p className="text-[10px] font-mono text-workshop-muted/80">
-                                          {formatDateTimeID(al.created_at)}
-                                          {al.client_ip ? ` · IP ${al.client_ip}` : ''}
-                                        </p>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
+                              {needsReadyWA && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleOpenWAAndAck(
+                                      buildReadyForPickupWAUrl(order, item),
+                                      'ITEM',
+                                      item.id,
+                                      `WA Siap Ambil (${item.shoe_brand_model}) tercatat`
+                                    )
+                                  }
+                                  className={`h-9 px-3 rounded-[4px] text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                                    item.pending_wa_event === 'READY_FOR_PICKUP'
+                                      ? 'bg-status-ready text-workshop-bg'
+                                      : 'bg-workshop-elevated border border-workshop-border text-workshop-text'
+                                  }`}
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>
+                                    {item.pending_wa_event === 'READY_FOR_PICKUP'
+                                      ? 'Kirim WA Siap Ambil'
+                                      : 'WA Siap Ambil'}
+                                  </span>
+                                </button>
+                              )}
+
+                              {item.current_stage === 'READY_FOR_PICKUP' && (
+                                <button
+                                  type="button"
+                                  disabled={busyKey === `pickup-item-${item.id}`}
+                                  onClick={() => handlePickupItem(item)}
+                                  className="h-9 px-3 rounded-[4px] bg-workshop-elevated hover:bg-workshop-border border border-workshop-border text-xs font-semibold text-status-ready flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <PackageCheck className="w-3.5 h-3.5" />
+                                  <span>Sudah Diambil</span>
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
                       );
                     })}
                   </div>
+
+                  {/* Expanded Audit Log, Photos & Cancel Action */}
+                  {isExpanded && (
+                    <div className="border-t border-workshop-border bg-[#151515] px-4 sm:px-5 py-4 space-y-5">
+                      {order.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="grid grid-cols-1 md:grid-cols-2 gap-5 pb-4 border-b border-workshop-border last:border-b-0 last:pb-0"
+                        >
+                          <div>
+                            <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-workshop-subtle mb-3">
+                              RIWAYAT TAHAP · #{item.item_index} {item.shoe_brand_model}
+                            </p>
+                            <StageStepper
+                              workflowType={item.workflow_type}
+                              currentStage={item.current_stage}
+                              approvalStatus={item.approval_status}
+                              stageLogs={item.stage_logs}
+                            />
+                          </div>
+
+                          <div className="space-y-4">
+                            <div>
+                              <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-workshop-subtle mb-2">
+                                DOKUMENTASI FOTO ({item.photos?.length || 0})
+                              </p>
+                              {item.photos && item.photos.length > 0 ? (
+                                <div className="flex flex-wrap gap-2">
+                                  {item.photos.map((photo) => (
+                                    <button
+                                      key={photo.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setLightbox({
+                                          photo,
+                                          title: `${order.order_code} · ${item.shoe_brand_model}`,
+                                        })
+                                      }
+                                      className="w-20 h-20 rounded-md overflow-hidden border border-workshop-border cursor-pointer"
+                                    >
+                                      <img
+                                        src={photo.public_url}
+                                        alt={STAGE_LABELS[photo.stage]}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-workshop-subtle">
+                                  Belum ada foto diunggah.
+                                </p>
+                              )}
+                            </div>
+
+                            {item.approval_logs && item.approval_logs.length > 0 && (
+                              <div>
+                                <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-workshop-subtle mb-2">
+                                  LOG KEPUTUSAN CUSTOMER
+                                </p>
+                                <div className="divide-y divide-workshop-border rounded-md bg-workshop-surface border border-workshop-border">
+                                  {item.approval_logs.map((al) => (
+                                    <div key={al.id} className="p-2.5 text-xs space-y-0.5">
+                                      <span
+                                        className={
+                                          al.action === 'APPROVED'
+                                            ? 'font-mono font-bold text-status-ready'
+                                            : 'font-mono font-bold text-status-danger'
+                                        }
+                                      >
+                                        {al.action === 'APPROVED'
+                                          ? 'DISETUJUI'
+                                          : `MINTA REVISI #${al.revision_number}`}
+                                      </span>{' '}
+                                      <span className="font-mono text-[11px] text-workshop-subtle">
+                                        · {formatDateTimeID(al.created_at)}
+                                      </span>
+                                      {al.note && (
+                                        <p className="text-workshop-text">{al.note}</p>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+
+                      {order.status === 'ACTIVE' && (
+                        <div className="flex justify-end pt-1">
+                          <button
+                            type="button"
+                            disabled={busyKey === `cancel-${order.id}`}
+                            onClick={() => handleCancelOrder(order)}
+                            className="h-9 px-3.5 rounded-[4px] bg-status-danger/10 hover:bg-status-danger/20 border border-status-danger/40 text-xs font-semibold text-status-danger flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Batalkan Nota Salah Input</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </section>
               );
             })}
@@ -693,8 +729,26 @@ export function AdminPage() {
         onClose={() => setCreateOpen(false)}
         onCreated={() => fetchOrders()}
       />
-      <StaffSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <PhotoLightbox photo={lightboxPhoto} onClose={() => setLightboxPhoto(null)} />
+
+      <EditOrderModal
+        order={editingOrder}
+        onClose={() => setEditingOrder(null)}
+        onSaved={() => {
+          showToast('ok', 'Perubahan data order & sepatu berhasil disimpan');
+          fetchOrders();
+        }}
+      />
+
+      <StaffSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      <PhotoLightbox
+        photo={lightbox?.photo || null}
+        shoeTitle={lightbox?.title}
+        onClose={() => setLightbox(null)}
+      />
     </div>
   );
 }

@@ -401,6 +401,11 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	if staff != nil && staff.ID == targetID && req.Role != nil && *req.Role != domain.RoleAdmin {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_INPUT", "message": "Tidak dapat menurunkan role ADMIN milik akun Anda sendiri"})
+		return
+	}
+
 	if req.Role != nil && *req.Role != domain.RoleAdmin && *req.Role != domain.RoleTechnician {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_INPUT", "message": "Role harus ADMIN atau TECHNICIAN"})
 		return

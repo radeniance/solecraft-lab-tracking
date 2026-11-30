@@ -13,38 +13,38 @@ export function PhotoLightbox({ photo, shoeTitle, onClose }: PhotoLightboxProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/94 backdrop-blur-sm flex flex-col items-center justify-center p-3 sm:p-6"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-workshop-surface border border-workshop-border rounded-2xl overflow-hidden shadow-2xl"
+        className="w-full max-w-3xl bg-workshop-surface border border-workshop-border rounded-lg overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-workshop-border">
-          <div>
-            <p className="text-sm font-semibold text-workshop-text">
-              {shoeTitle || 'Foto Progres Sepatu'}
+          <div className="min-w-0 pr-3">
+            <p className="font-display text-sm font-semibold text-workshop-text truncate">
+              {shoeTitle || 'Foto Progres Bengkel'}
             </p>
-            <p className="text-xs text-workshop-muted">
-              Tahap: <span className="text-accent font-medium">{STAGE_LABELS[photo.stage]}</span>{' '}
-              &bull; {formatDateTimeID(photo.created_at)}
+            <p className="font-mono text-[11px] text-workshop-muted mt-0.5">
+              <span className="text-accent uppercase">{STAGE_LABELS[photo.stage]}</span> ·{' '}
+              {formatDateTimeID(photo.created_at)}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 min-w-11 rounded-xl bg-workshop-elevated hover:bg-workshop-border flex items-center justify-center text-workshop-text cursor-pointer"
+            className="h-10 w-10 rounded-md bg-workshop-elevated hover:bg-workshop-border flex items-center justify-center text-workshop-text cursor-pointer shrink-0"
             aria-label="Tutup foto"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="bg-black flex items-center justify-center max-h-[75vh] overflow-auto">
+        <div className="bg-[#0B0B0B] flex items-center justify-center max-h-[78vh] overflow-auto">
           <img
             src={photo.public_url}
             alt={STAGE_LABELS[photo.stage]}
-            className="max-h-[75vh] w-auto object-contain"
+            className="max-h-[78vh] w-auto object-contain"
           />
         </div>
       </div>

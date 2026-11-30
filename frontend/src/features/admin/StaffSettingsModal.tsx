@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Hash, Loader2, UserPlus, Users, X } from 'lucide-react';
+import { Hash, Loader2, Shield, UserPlus, Users, X } from 'lucide-react';
 import { adminApi } from '../../api/client';
+import { useAuth } from '../auth/AuthContext';
 import type { Role, StaffUser } from '../../types';
 
 interface StaffSettingsModalProps {
@@ -9,6 +10,7 @@ interface StaffSettingsModalProps {
 }
 
 export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [nextOrderCode, setNextOrderCode] = useState('');
   const [nextNumberInput, setNextNumberInput] = useState('');
@@ -62,14 +64,13 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
   };
 
   const handleToggleActive = async (target: StaffUser) => {
+    if (currentUser && target.id === currentUser.id) return;
     setError(null);
     try {
       const res = await adminApi.updateUser(target.id, {
         is_active: !target.is_active,
       });
-      setUsers((prev) =>
-        prev.map((u) => (u.id === target.id ? res.user : u))
-      );
+      setUsers((prev) => prev.map((u) => (u.id === target.id ? res.user : u)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengubah status akun');
     }
@@ -94,19 +95,25 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      <div className="w-full max-w-2xl bg-workshop-surface border border-workshop-border rounded-2xl shadow-2xl my-auto max-h-[90vh] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl bg-workshop-surface border border-workshop-border rounded-lg my-auto max-h-[90vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-workshop-border">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-accent" />
+          <div className="flex items-center gap-2.5">
+            <Users className="w-4 h-4 text-accent" />
             <h2 className="font-display text-lg font-bold text-workshop-text">
-              Kelola Akun Staff &amp; Nomor Urut Nota
+              Akun Staff &amp; Nomor Urut Nota
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-10 min-w-10 rounded-xl bg-workshop-elevated flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer"
+            className="h-10 w-10 rounded-md bg-workshop-elevated hover:bg-workshop-border flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -114,12 +121,12 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
 
         <div className="overflow-y-auto p-5 space-y-6">
           {feedback && (
-            <div className="rounded-xl border border-status-ready/40 bg-status-ready/10 p-3 text-xs text-status-ready">
+            <div className="rounded-md border-l-2 border-l-status-ready border border-status-ready/35 bg-status-ready/10 p-3 text-xs text-status-ready">
               {feedback}
             </div>
           )}
           {error && (
-            <div className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-3 text-xs text-status-danger">
+            <div className="rounded-md border-l-2 border-l-status-danger border border-status-danger/35 bg-status-danger/10 p-3 text-xs text-status-danger">
               {error}
             </div>
           )}
@@ -133,11 +140,11 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
               {/* Order Sequence Section */}
               <form
                 onSubmit={handleUpdateSequence}
-                className="rounded-2xl bg-workshop-elevated border border-workshop-border p-4 space-y-3"
+                className="rounded-md bg-workshop-elevated border border-workshop-border p-4 space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-workshop-muted flex items-center gap-1.5">
-                    <Hash className="w-4 h-4 text-accent" />
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-workshop-muted flex items-center gap-1.5">
+                    <Hash className="w-3.5 h-3.5 text-accent" />
                     Nomor Nota Otomatis Berikutnya
                   </span>
                   <span className="font-mono text-sm font-bold text-accent">
@@ -153,11 +160,11 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
                     min={1}
                     value={nextNumberInput}
                     onChange={(e) => setNextNumberInput(e.target.value)}
-                    className="flex-1 min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm font-mono text-workshop-text"
+                    className="flex-1 h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm font-mono text-workshop-text focus:outline-none focus:border-accent"
                   />
                   <button
                     type="submit"
-                    className="min-h-11 px-4 rounded-xl bg-workshop-surface hover:bg-workshop-border border border-workshop-border text-xs font-semibold text-workshop-text cursor-pointer"
+                    className="h-11 px-4 rounded-md bg-workshop-surface hover:bg-workshop-border border border-workshop-border text-xs font-semibold text-workshop-text cursor-pointer"
                   >
                     Simpan Nomor
                   </button>
@@ -166,54 +173,65 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
 
               {/* Existing Staff List */}
               <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-workshop-muted">
+                <h3 className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-workshop-muted">
                   Daftar Akun Staff ({users.length})
                 </h3>
-                <div className="divide-y divide-workshop-border rounded-2xl border border-workshop-border bg-workshop-elevated overflow-hidden">
-                  {users.map((u) => (
-                    <div
-                      key={u.id}
-                      className="p-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div>
-                        <p className="text-sm font-semibold text-workshop-text">
-                          {u.full_name}{' '}
-                          <span className="font-mono text-xs text-workshop-muted">
-                            (@{u.username})
-                          </span>
-                        </p>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-workshop-surface border border-workshop-border text-accent">
-                            {u.role}
-                          </span>
-                          <span
-                            className={`text-[11px] ${
-                              u.is_active ? 'text-status-ready' : 'text-status-danger'
-                            }`}
-                          >
-                            {u.is_active ? 'Aktif' : 'Nonaktif'}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(u)}
-                        className="min-h-9 px-3 rounded-lg bg-workshop-surface border border-workshop-border text-xs font-semibold text-workshop-muted hover:text-workshop-text cursor-pointer"
+                <div className="divide-y divide-workshop-border rounded-md border border-workshop-border bg-workshop-elevated overflow-hidden">
+                  {users.map((u) => {
+                    const isSelf = currentUser?.id === u.id;
+                    return (
+                      <div
+                        key={u.id}
+                        className="p-3.5 flex items-center justify-between gap-3"
                       >
-                        {u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
-                    </div>
-                  ))}
+                        <div>
+                          <p className="text-sm font-semibold text-workshop-text">
+                            {u.full_name}{' '}
+                            <span className="font-mono text-xs text-workshop-muted">
+                              (@{u.username})
+                            </span>
+                          </p>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded-[4px] bg-workshop-surface border border-workshop-border text-accent">
+                              {u.role}
+                            </span>
+                            <span
+                              className={`font-mono text-[11px] ${
+                                u.is_active ? 'text-status-ready' : 'text-status-danger'
+                              }`}
+                            >
+                              {u.is_active ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {isSelf ? (
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.08em] px-2.5 py-1.5 rounded-[4px] bg-workshop-surface border border-workshop-border text-workshop-muted">
+                            <Shield className="w-3 h-3 text-accent" />
+                            Akun Anda
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleActive(u)}
+                            className="h-9 px-3 rounded-[4px] bg-workshop-surface hover:bg-workshop-border border border-workshop-border text-xs font-semibold text-workshop-muted hover:text-workshop-text cursor-pointer"
+                          >
+                            {u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Add New Staff Form */}
               <form
                 onSubmit={handleCreateUser}
-                className="rounded-2xl bg-workshop-elevated border border-workshop-border p-4 space-y-3"
+                className="rounded-md bg-workshop-elevated border border-workshop-border p-4 space-y-3"
               >
-                <h3 className="text-xs font-bold uppercase tracking-wider text-workshop-muted flex items-center gap-1.5">
-                  <UserPlus className="w-4 h-4 text-accent" />
+                <h3 className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-workshop-muted flex items-center gap-1.5">
+                  <UserPlus className="w-3.5 h-3.5 text-accent" />
                   Tambah Akun Teknisi / Admin Baru
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -223,7 +241,7 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
                     placeholder="Username (contoh: tech3)"
-                    className="min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text"
+                    className="h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                   />
                   <input
                     type="text"
@@ -231,7 +249,7 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
                     value={newFullName}
                     onChange={(e) => setNewFullName(e.target.value)}
                     placeholder="Nama Lengkap"
-                    className="min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text"
+                    className="h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                   />
                   <input
                     type="password"
@@ -240,12 +258,12 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Password (min. 6 karakter)"
-                    className="min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text"
+                    className="h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                   />
                   <select
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value as Role)}
-                    className="min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text"
+                    className="h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                   >
                     <option value="TECHNICIAN">TECHNICIAN (Teknisi Bengkel)</option>
                     <option value="ADMIN">ADMIN (Full Akses)</option>
@@ -253,7 +271,7 @@ export function StaffSettingsModal({ open, onClose }: StaffSettingsModalProps) {
                 </div>
                 <button
                   type="submit"
-                  className="min-h-11 px-5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-bold cursor-pointer"
+                  className="h-11 px-5 rounded-md bg-accent hover:bg-accent-hover text-workshop-bg font-display text-xs font-bold uppercase tracking-wide cursor-pointer"
                 >
                   Buat Akun Staff
                 </button>

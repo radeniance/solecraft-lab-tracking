@@ -2,13 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Loader2,
   Lock,
+  Maximize2,
   MessageCircle,
-  RotateCcw,
+  Pencil,
   Search,
-  ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   ApiError,
@@ -39,12 +41,13 @@ export function TrackingPage() {
   const [loadingCached, setLoadingCached] = useState(false);
   const [order, setOrder] = useState<PublicOrder | null>(null);
   const [customerToken, setTokenState] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  // Per-item interactive approval/revision UI states
-  const [confirmApproveId, setConfirmApproveId] = useState<number | null>(null);
-  const [revisionOpenId, setRevisionOpenId] = useState<number | null>(null);
+  // Interactive approval / revision drawer states
+  const [confirmApproveOpen, setConfirmApproveOpen] = useState(false);
+  const [revisionSheetOpen, setRevisionSheetOpen] = useState(false);
   const [revisionNote, setRevisionNote] = useState('');
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
   const [lightbox, setLightbox] = useState<{
@@ -52,7 +55,24 @@ export function TrackingPage() {
     title: string;
   } | null>(null);
 
-  // Auto-restore verified session from sessionStorage if customer reloads /track/SC-XXX
+  // Auto-select priority shoe (waiting approval first, else first shoe)
+  useEffect(() => {
+    if (!order || order.items.length === 0) {
+      setSelectedItemId(null);
+      return;
+    }
+    const stillExists = order.items.some((i) => i.id === selectedItemId);
+    if (stillExists) return;
+    const priority =
+      order.items.find(
+        (i) =>
+          i.current_stage === 'SKETCH_BASECOAT' &&
+          i.approval_status === 'WAITING_APPROVAL'
+      ) || order.items[0];
+    setSelectedItemId(priority.id);
+  }, [order, selectedItemId]);
+
+  // Restore verified session from sessionStorage when refreshing /track/SC-XXX
   useEffect(() => {
     if (!routeCode) return;
     const normalized = routeCode.trim().toUpperCase();
@@ -96,6 +116,7 @@ export function TrackingPage() {
       setCustomerToken(res.order.order_code, res.token);
       setTokenState(res.token);
       setOrder(res.order);
+      setSelectedItemId(null);
       if (routeCode?.toUpperCase() !== res.order.order_code) {
         navigate(`/track/${res.order.order_code}`, { replace: true });
       }
@@ -112,7 +133,11 @@ export function TrackingPage() {
     }
     setOrder(null);
     setTokenState(null);
+    setSelectedItemId(null);
     setPhoneLast4Input('');
+    setConfirmApproveOpen(false);
+    setRevisionSheetOpen(false);
+    setRevisionNote('');
     setActionFeedback(null);
     setError(null);
     navigate('/');
@@ -125,7 +150,7 @@ export function TrackingPage() {
     try {
       const res = await publicApi.approveItem(item.id, customerToken);
       setOrder(res.order);
-      setConfirmApproveId(null);
+      setConfirmApproveOpen(false);
       setActionFeedback(res.message);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -140,7 +165,7 @@ export function TrackingPage() {
   const handleRequestRevision = async (item: OrderItem) => {
     if (!customerToken) return;
     if (!revisionNote.trim()) {
-      setError('Mohon tuliskan detail bagian warna/sketsa yang ingin direvisi.');
+      setError('Mohon tuliskan detail bagian warna atau sketsa yang ingin direvisi.');
       return;
     }
     setBusyItemId(item.id);
@@ -152,7 +177,7 @@ export function TrackingPage() {
         customerToken
       );
       setOrder(res.order);
-      setRevisionOpenId(null);
+      setRevisionSheetOpen(false);
       setRevisionNote('');
       setActionFeedback(res.message);
     } catch (err) {
@@ -162,58 +187,103 @@ export function TrackingPage() {
     }
   };
 
+  const activeItem =
+    order?.items.find((i) => i.id === selectedItemId) || order?.items[0] || null;
+
+  const isWaitingApproval =
+    !!order &&
+    order.status === 'ACTIVE' &&
+    !!activeItem &&
+    activeItem.current_stage === 'SKETCH_BASECOAT' &&
+    activeItem.approval_status === 'WAITING_APPROVAL';
+
+  const maxRev = activeItem?.max_revisions ?? 2;
+  const remainingRevisions = activeItem
+    ? Math.max(0, maxRev - activeItem.revision_count)
+    : 0;
+
+  const activePhotos = activeItem?.photos || [];
+  const featuredPhoto =
+    activePhotos.find((p) => p.stage === 'SKETCH_BASECOAT') ||
+    activePhotos[0] ||
+    null;
+
   return (
-    <div className="min-h-screen bg-workshop-bg pb-16">
-      <header className="sticky top-0 z-30 bg-workshop-bg/95 backdrop-blur border-b border-workshop-border">
-        <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-          <Link to="/" onClick={handleResetLookup} className="flex items-center gap-2.5">
-            <img src={logoUrl} alt="SoleCraft Lab" className="h-10 w-auto object-contain" />
-          </Link>
+    <div className="min-h-screen bg-workshop-bg text-workshop-text">
+      {/* Minimal Calm Header */}
+      <header className="sticky top-0 z-30 bg-workshop-bg/92 backdrop-blur-md border-b border-workshop-border">
+        <div className="max-w-lg mx-auto px-4 h-15 flex items-center justify-between gap-3">
           <Link
-            to="/login"
-            className="min-h-10 px-3.5 rounded-xl bg-workshop-surface hover:bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-muted hover:text-workshop-text flex items-center"
+            to="/"
+            onClick={() => {
+              if (order) handleResetLookup();
+            }}
+            className="flex items-center gap-2.5"
           >
-            Login Staff
+            <img
+              src={logoUrl}
+              alt="SoleCraft Lab"
+              className="h-9 w-auto object-contain"
+            />
           </Link>
+
+          {order ? (
+            <button
+              type="button"
+              onClick={handleResetLookup}
+              className="text-xs font-medium text-workshop-muted hover:text-workshop-text py-2 px-2 transition-colors cursor-pointer"
+            >
+              Cek Lain
+            </button>
+          ) : (
+            <Link
+              to="/login"
+              className="text-xs font-medium text-workshop-muted hover:text-workshop-text py-2 px-2 transition-colors"
+            >
+              Login Staff
+            </Link>
+          )}
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 pt-6 sm:pt-10 space-y-6">
+      <main
+        className={`max-w-lg mx-auto px-4 ${
+          isWaitingApproval ? 'pb-48' : 'pb-16'
+        }`}
+      >
         {loadingCached ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-3 text-workshop-muted">
-            <Loader2 className="w-8 h-8 animate-spin text-accent" />
-            <p className="text-sm">Memuat status sepatu Anda...</p>
+          <div className="py-24 flex flex-col items-center justify-center gap-3 text-workshop-muted">
+            <Loader2 className="w-7 h-7 animate-spin text-accent" />
+            <p className="text-sm">Memuat status tiket order...</p>
           </div>
         ) : !order ? (
-          /* Public Lookup & 4-Digit Verification Card */
-          <div className="max-w-md mx-auto space-y-6">
-            <div className="text-center space-y-3">
-              <img
-                src={logoUrl}
-                alt="SoleCraft Lab"
-                className="h-24 w-auto mx-auto object-contain"
-              />
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-workshop-text">
-                Cek Progres &amp; Approval Sepatu
+          /* Public Lookup — Clean Workshop Claim Terminal */
+          <div className="pt-8 sm:pt-12 space-y-7">
+            <div className="space-y-2.5">
+              <p className="font-mono text-[10px] tracking-[0.16em] uppercase text-accent">
+                BANDUNG WORKSHOP // LIVE TRACKER
+              </p>
+              <h1 className="font-display text-3xl font-bold tracking-tight text-workshop-text leading-tight">
+                Lacak Progres &amp; Approval Sepatu
               </h1>
-              <p className="text-sm text-workshop-muted">
-                Pantau pengerjaan sepatu secara real-time tanpa perlu antre chat.
+              <p className="text-[15px] text-workshop-muted leading-relaxed">
+                Masukkan kode nota dan 4 digit terakhir nomor WhatsApp untuk melihat foto progres serta konfirmasi warna.
               </p>
             </div>
 
             <form
               onSubmit={handleVerify}
-              className="bg-workshop-surface border border-workshop-border rounded-2xl p-6 shadow-2xl space-y-4"
+              className="bg-workshop-surface border border-workshop-border rounded-lg p-5 sm:p-6 space-y-5"
             >
               {error && (
-                <div className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-3.5 text-xs sm:text-sm text-status-danger flex items-start gap-2">
+                <div className="rounded-md border-l-2 border-l-status-danger border border-status-danger/30 bg-status-danger/10 p-3.5 text-sm text-status-danger flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-workshop-muted mb-1.5">
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-workshop-muted">
                   Kode Order (Nota)
                 </label>
                 <input
@@ -221,13 +291,13 @@ export function TrackingPage() {
                   required
                   value={orderCodeInput}
                   onChange={(e) => setOrderCodeInput(e.target.value.toUpperCase())}
-                  placeholder="Contoh: SC-084"
-                  className="w-full min-h-12 px-4 rounded-xl bg-workshop-elevated border border-workshop-border font-mono text-base font-bold uppercase text-workshop-text placeholder:text-workshop-muted/50 focus:outline-none focus:border-accent"
+                  placeholder="SC-084"
+                  className="w-full h-13 px-4 rounded-md bg-workshop-elevated border border-workshop-border font-mono text-lg font-bold uppercase tracking-wider text-workshop-text placeholder:text-workshop-subtle focus:outline-none focus:border-accent"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-workshop-muted mb-1.5">
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-workshop-muted">
                   4 Digit Terakhir Nomor WhatsApp
                 </label>
                 <input
@@ -240,23 +310,23 @@ export function TrackingPage() {
                   onChange={(e) =>
                     setPhoneLast4Input(e.target.value.replace(/\D/g, '').slice(0, 4))
                   }
-                  placeholder="Contoh: 7890"
-                  className="w-full min-h-12 px-4 rounded-xl bg-workshop-elevated border border-workshop-border font-mono text-lg tracking-widest text-workshop-text placeholder:text-workshop-muted/50 placeholder:tracking-normal focus:outline-none focus:border-accent"
+                  placeholder="5432"
+                  className="w-full h-13 px-4 rounded-md bg-workshop-elevated border border-workshop-border font-mono text-xl font-bold tracking-[0.35em] text-workshop-text placeholder:text-workshop-subtle placeholder:tracking-normal focus:outline-none focus:border-accent"
                 />
-                <p className="text-[11px] text-workshop-muted mt-1.5 flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-accent" />
-                  Verifikasi ringan untuk menjaga privasi foto &amp; approval order Anda.
+                <p className="text-xs text-workshop-subtle pt-0.5 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  Verifikasi ringan untuk menjaga privasi foto dan approval order Anda.
                 </p>
               </div>
 
               <button
                 type="submit"
                 disabled={verifying}
-                className="w-full min-h-12 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full min-h-[52px] rounded-md bg-accent hover:bg-accent-hover active:scale-[0.99] disabled:opacity-60 text-workshop-bg font-display font-bold text-sm tracking-wide uppercase flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 {verifying ? (
                   <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin" />
                     Memverifikasi...
                   </>
                 ) : (
@@ -269,381 +339,512 @@ export function TrackingPage() {
             </form>
           </div>
         ) : (
-          /* Verified Multi-Shoe Order View */
-          <div className="space-y-5">
-            {/* Order Summary Banner */}
-            <div className="rounded-2xl bg-workshop-surface border border-workshop-border p-5 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+          /* Verified Claim Ticket + Editorial Atelier + Thumb-Zone Dock */
+          <div className="pt-5 space-y-6">
+            {/* Digital Claim Ticket Header */}
+            <section className="space-y-4">
+              <div className="flex items-end justify-between gap-3">
                 <div>
-                  <span className="text-xs uppercase tracking-widest text-workshop-muted">
-                    Kode Order Terverifikasi
-                  </span>
-                  <div className="flex items-center gap-2.5 mt-0.5">
-                    <h1 className="font-mono text-2xl font-bold text-accent">
+                  <p className="font-mono text-[10px] tracking-[0.14em] uppercase text-workshop-subtle">
+                    NOMOR KLAIM TIKET
+                  </p>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <h1 className="font-display text-3xl font-bold tracking-tight text-workshop-text">
                       {order.order_code}
                     </h1>
-                    <span className="text-sm font-semibold text-workshop-text">
-                      &bull; {order.customer_name}
-                    </span>
+                    {order.summary.waiting_approval > 0 && (
+                      <span className="w-2 h-2 rounded-full bg-status-waiting" />
+                    )}
                   </div>
-                  <p className="text-xs text-workshop-muted mt-1">
-                    Tanggal Masuk: {formatDateTimeID(order.created_at)}
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-semibold text-workshop-text">
+                    {order.customer_name}
+                  </p>
+                  <p className="font-mono text-[11px] text-workshop-muted">
+                    {formatDateTimeID(order.created_at)}
                   </p>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={handleResetLookup}
-                  className="min-h-10 px-3.5 rounded-xl bg-workshop-elevated hover:bg-workshop-border border border-workshop-border text-xs font-semibold text-workshop-muted hover:text-workshop-text flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Cek Kode Lain
-                </button>
               </div>
 
+              <div className="ticket-perforation" />
+
               {order.status === 'CANCELLED' ? (
-                <div className="rounded-xl bg-status-danger/15 border border-status-danger/40 p-3.5 text-sm text-status-danger font-semibold">
+                <div className="rounded-md border-l-2 border-l-status-danger bg-status-danger/10 px-4 py-3 text-sm text-status-danger font-medium">
                   Order ini telah dibatalkan
                   {order.cancel_reason ? ` (${order.cancel_reason})` : ''}.
                 </div>
               ) : (
-                <div className="rounded-xl bg-workshop-elevated border border-workshop-border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-workshop-text">
-                    Progres Keseluruhan:{' '}
-                    <span className="text-status-ready">
-                      {order.summary.ready_for_pickup + order.summary.picked_up}/{order.summary.total_items}{' '}
-                      Sepatu Siap Ambil
-                    </span>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-2 text-workshop-muted">
+                    <span className="w-2 h-2 rounded-full bg-status-ready" />
+                    <span className="text-workshop-text font-semibold">
+                      {order.summary.ready_for_pickup + order.summary.picked_up} dari{' '}
+                      {order.summary.total_items}
+                    </span>{' '}
+                    pasang sepatu siap diambil
                   </span>
                   {order.summary.waiting_approval > 0 && (
-                    <span className="text-xs font-bold px-3 py-1 rounded-full bg-accent text-white animate-pulse">
-                      {order.summary.waiting_approval} Sepatu Menunggu Approval Anda!
+                    <span className="font-mono text-[10px] font-bold tracking-[0.08em] uppercase text-status-waiting">
+                      Perlu Approval
                     </span>
                   )}
                 </div>
               )}
-            </div>
+            </section>
 
+            {/* Horizontal Multi-Shoe Switcher (Zero Vertical Scroll Fatigue) */}
+            {order.items.length > 1 && (
+              <div
+                role="tablist"
+                aria-label="Pilih sepatu dalam order"
+                className="flex items-center gap-1.5 bg-workshop-surface p-1 rounded-lg border border-workshop-border overflow-x-auto no-scrollbar"
+              >
+                {order.items.map((item) => {
+                  const selected = activeItem?.id === item.id;
+                  const dotClass =
+                    item.current_stage === 'READY_FOR_PICKUP' ||
+                    item.current_stage === 'PICKED_UP'
+                      ? 'bg-status-ready'
+                      : item.approval_status === 'REVISION_REQUESTED'
+                        ? 'bg-status-danger'
+                        : item.approval_status === 'WAITING_APPROVAL'
+                          ? 'bg-status-waiting'
+                          : 'bg-workshop-subtle';
+                  return (
+                    <button
+                      key={item.id}
+                      role="tab"
+                      aria-selected={selected}
+                      type="button"
+                      onClick={() => {
+                        setSelectedItemId(item.id);
+                        setConfirmApproveOpen(false);
+                        setRevisionSheetOpen(false);
+                      }}
+                      className={`flex-1 min-h-11 px-3 rounded-md text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-workshop-elevated text-workshop-text border border-workshop-border'
+                          : 'text-workshop-muted hover:text-workshop-text border border-transparent'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+                      <span className="truncate max-w-[140px]">
+                        {item.item_index}. {item.shoe_brand_model}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Status Banners */}
             {actionFeedback && (
-              <div className="rounded-xl border border-status-ready/40 bg-status-ready/10 p-4 text-sm text-status-ready flex items-center gap-2.5">
-                <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <div className="rounded-md border-l-2 border-l-status-ready bg-status-ready/10 px-4 py-3 text-sm text-status-ready flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{actionFeedback}</span>
               </div>
             )}
 
             {error && (
-              <div className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-4 text-sm text-status-danger flex items-center gap-2.5">
-                <AlertTriangle className="w-5 h-5 shrink-0" />
+              <div className="rounded-md border-l-2 border-l-status-danger bg-status-danger/10 px-4 py-3 text-sm text-status-danger flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
-            {/* Individual Shoe Cards */}
-            <div className="space-y-5">
-              {order.items.map((item) => {
-                const maxRev = item.max_revisions ?? 2;
-                const remainingRevisions = Math.max(0, maxRev - item.revision_count);
-                const sketchPhotos =
-                  item.photos?.filter((p) => p.stage === 'SKETCH_BASECOAT') || [];
-                const latestSketchPhoto = sketchPhotos[0] || item.photos?.[0] || null;
-                const isWaitingApproval =
-                  order.status === 'ACTIVE' &&
-                  item.current_stage === 'SKETCH_BASECOAT' &&
-                  item.approval_status === 'WAITING_APPROVAL';
-                const isBusy = busyItemId === item.id;
-
-                return (
-                  <article
-                    key={item.id}
-                    className={`rounded-2xl border p-5 space-y-5 ${
-                      isWaitingApproval
-                        ? 'bg-workshop-surface border-accent shadow-xl shadow-accent/10'
-                        : 'bg-workshop-surface border-workshop-border'
-                    }`}
-                  >
-                    {/* Shoe Card Header */}
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-mono uppercase text-workshop-muted">
-                          Sepatu #{item.item_index} &bull; {item.workflow_type}
-                        </span>
-                        <h2 className="font-display text-xl font-bold text-workshop-text mt-0.5">
-                          {item.shoe_brand_model}
-                        </h2>
-                        <p className="text-xs text-workshop-muted mt-0.5">
-                          Ukuran <span className="text-workshop-text">{item.shoe_size}</span>{' '}
-                          &bull; Warna Awal:{' '}
-                          <span className="text-workshop-text">{item.initial_color}</span>
-                        </p>
-                      </div>
-
-                      <span
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
-                          item.current_stage === 'READY_FOR_PICKUP' ||
-                          item.current_stage === 'PICKED_UP'
-                            ? 'bg-status-ready/15 text-status-ready border-status-ready/40'
-                            : 'bg-workshop-elevated text-accent border-workshop-border'
-                        }`}
-                      >
-                        {STAGE_LABELS[item.current_stage]}
-                      </span>
+            {/* Selected Shoe View */}
+            {activeItem && (
+              <article className="space-y-6">
+                {/* Approval Waiting Status Callout */}
+                {isWaitingApproval && (
+                  <div className="rounded-md bg-workshop-surface border-l-2 border-l-status-waiting px-4 py-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-mono text-[10px] font-bold tracking-[0.12em] uppercase text-status-waiting">
+                        PERSETUJUAN DIPERLUKAN
+                      </p>
+                      <p className="text-sm text-workshop-text mt-0.5">
+                        Foto Sketsa / Cat Dasar siap Anda tinjau sebelum tahap Finishing.
+                      </p>
                     </div>
+                  </div>
+                )}
 
-                    {/* Services & Notes */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {item.services.map((svc) => (
-                        <span
-                          key={svc}
-                          className="text-xs px-2.5 py-1 rounded-lg bg-workshop-elevated border border-workshop-border text-workshop-text"
-                        >
-                          {getServiceLabel(svc)}
-                        </span>
-                      ))}
-                    </div>
-
-                    {item.special_notes && (
-                      <div className="rounded-xl bg-workshop-elevated border border-workshop-border p-3 text-xs text-workshop-muted">
-                        <strong className="text-workshop-text">Catatan Order:</strong>{' '}
-                        {item.special_notes}
-                      </div>
+                {activeItem.approval_status === 'REVISION_REQUESTED' && (
+                  <div className="rounded-md bg-workshop-surface border-l-2 border-l-status-danger px-4 py-3.5 space-y-1">
+                    <p className="font-mono text-[10px] font-bold tracking-[0.12em] uppercase text-status-danger">
+                      REVISI #{activeItem.revision_count}/2 SEDANG DIKERJAKAN
+                    </p>
+                    {activeItem.latest_revision_note && (
+                      <p className="text-sm text-workshop-text">
+                        &ldquo;{activeItem.latest_revision_note}&rdquo;
+                      </p>
                     )}
+                  </div>
+                )}
 
-                    {/* MANDATORY APPROVAL GATE UI */}
-                    {isWaitingApproval && (
-                      <div className="rounded-2xl bg-workshop-elevated border border-accent/60 p-4 sm:p-5 space-y-4">
-                        <div className="space-y-1">
-                          <span className="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-accent text-white">
-                            Konfirmasi Diperlukan
-                          </span>
-                          <h3 className="font-display text-lg font-bold text-workshop-text pt-1">
-                            Cek Hasil Sketsa / Cat Dasar Sebelum Finishing
-                          </h3>
-                          <p className="text-xs text-workshop-muted">
-                            Periksa foto warna dan detail sketsa di bawah ini. Tahap pelapisan akhir (Finishing) baru akan dikerjakan setelah Anda klik Setuju.
-                          </p>
-                        </div>
+                {activeItem.approval_status === 'APPROVED' && (
+                  <div className="rounded-md bg-workshop-surface border-l-2 border-l-status-ready px-4 py-3 flex items-center gap-2.5 text-sm text-status-ready">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      Sketsa disetujui pada {formatDateTimeID(activeItem.approved_at)}
+                    </span>
+                  </div>
+                )}
 
-                        {latestSketchPhoto && (
+                {/* Dominant Studio Photo Inspection Frame */}
+                {featuredPhoto && (
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightbox({
+                          photo: featuredPhoto,
+                          title: `${order.order_code} · ${activeItem.shoe_brand_model}`,
+                        })
+                      }
+                      className="relative w-full aspect-[4/3] rounded-lg overflow-hidden bg-workshop-surface block group cursor-pointer"
+                    >
+                      <img
+                        src={featuredPhoto.public_url}
+                        alt={STAGE_LABELS[featuredPhoto.stage]}
+                        className="w-full h-full object-cover group-hover:scale-[1.01] transition-transform duration-300"
+                      />
+                      <span className="absolute top-3 right-3 h-9 w-9 rounded-md bg-black/65 backdrop-blur-sm text-workshop-text flex items-center justify-center">
+                        <Maximize2 className="w-4 h-4" />
+                      </span>
+                      <span className="absolute bottom-3 left-3 px-2.5 py-1 rounded-[4px] bg-black/72 backdrop-blur-sm font-mono text-[10px] tracking-[0.1em] uppercase text-workshop-text flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent" />
+                        {STAGE_LABELS[featuredPhoto.stage]}
+                      </span>
+                    </button>
+
+                    {activePhotos.length > 1 && (
+                      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                        {activePhotos.map((photo) => (
                           <button
+                            key={photo.id}
                             type="button"
                             onClick={() =>
                               setLightbox({
-                                photo: latestSketchPhoto,
-                                title: `${order.order_code} — ${item.shoe_brand_model}`,
+                                photo,
+                                title: `${order.order_code} · ${activeItem.shoe_brand_model}`,
                               })
                             }
-                            className="w-full rounded-xl overflow-hidden border border-workshop-border bg-black block cursor-pointer group"
+                            className="w-16 h-16 rounded-md overflow-hidden bg-workshop-surface border border-workshop-border shrink-0 cursor-pointer"
                           >
                             <img
-                              src={latestSketchPhoto.public_url}
-                              alt="Foto Sketsa / Cat Dasar"
-                              className="w-full max-h-80 object-contain mx-auto group-hover:scale-[1.01] transition"
+                              src={photo.public_url}
+                              alt={STAGE_LABELS[photo.stage]}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
                             />
-                            <span className="block py-2 text-center text-[11px] text-workshop-muted bg-workshop-surface border-t border-workshop-border">
-                              Ketuk foto untuk memperbesar layar penuh
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Shoe Title + Crisp Hairline 3-Column Spec Grid */}
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-2xl font-bold tracking-tight text-workshop-text">
+                        {activeItem.shoe_brand_model}
+                      </h2>
+                      <p className="text-sm text-workshop-muted mt-0.5">
+                        {activeItem.services.map(getServiceLabel).join(' · ')}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[10px] font-bold tracking-[0.1em] uppercase px-2 py-1 rounded-[4px] bg-workshop-surface border border-workshop-border text-workshop-muted shrink-0">
+                      {activeItem.workflow_type}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 divide-x divide-workshop-border rounded-md bg-workshop-surface border border-workshop-border">
+                    <div className="p-3">
+                      <p className="font-mono text-[10px] tracking-[0.1em] uppercase text-workshop-subtle">
+                        UKURAN
+                      </p>
+                      <p className="text-sm font-semibold text-workshop-text mt-0.5">
+                        {activeItem.shoe_size}
+                      </p>
+                    </div>
+                    <div className="p-3">
+                      <p className="font-mono text-[10px] tracking-[0.1em] uppercase text-workshop-subtle">
+                        WARNA ASLI
+                      </p>
+                      <p className="text-sm font-semibold text-workshop-text mt-0.5 truncate">
+                        {activeItem.initial_color}
+                      </p>
+                    </div>
+                    <div className="p-3">
+                      <p className="font-mono text-[10px] tracking-[0.1em] uppercase text-workshop-subtle">
+                        STATUS
+                      </p>
+                      <p className="text-sm font-semibold text-accent mt-0.5 truncate">
+                        {STAGE_LABELS[activeItem.current_stage]}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Compact Segmented Progress Bar */}
+                  <StageStepper
+                    workflowType={activeItem.workflow_type}
+                    currentStage={activeItem.current_stage}
+                    approvalStatus={activeItem.approval_status}
+                    compact
+                  />
+                </div>
+
+                {/* Special Notes */}
+                {activeItem.special_notes && (
+                  <div className="rounded-md bg-workshop-surface px-4 py-3.5 space-y-1">
+                    <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-workshop-subtle">
+                      CATATAN KHUSUS ORDER
+                    </p>
+                    <p className="text-sm text-workshop-text leading-relaxed">
+                      {activeItem.special_notes}
+                    </p>
+                  </div>
+                )}
+
+                {/* Formal Workshop Sign-Off Explanation when Awaiting Approval */}
+                {isWaitingApproval && (
+                  <div className="rounded-md bg-workshop-surface border border-workshop-border p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-bold tracking-[0.12em] uppercase text-accent">
+                        /// LEMBAR PERSETUJUAN KUSTOM
+                      </span>
+                      <span className="font-mono text-[10px] text-workshop-subtle">
+                        REVISI {activeItem.revision_count}/{maxRev}
+                      </span>
+                    </div>
+                    <p className="text-sm text-workshop-muted leading-relaxed">
+                      Pengecatan finishing dan lapisan pelindung baru akan dimulai setelah Anda menyetujui foto Sketsa / Cat Dasar di atas.
+                    </p>
+                  </div>
+                )}
+
+                {/* Clean Vertical Stage Timeline */}
+                <div className="pt-2 space-y-4">
+                  <p className="font-mono text-[10px] font-bold tracking-[0.14em] uppercase text-workshop-subtle">
+                    RIWAYAT PENGERJAAN STUDIO
+                  </p>
+                  <StageStepper
+                    workflowType={activeItem.workflow_type}
+                    currentStage={activeItem.current_stage}
+                    approvalStatus={activeItem.approval_status}
+                    stageLogs={activeItem.stage_logs}
+                  />
+                </div>
+
+                {/* Other Shoes Summary Strip if Multi-Shoe Order */}
+                {order.items.length > 1 && (
+                  <div className="pt-2 space-y-2">
+                    <p className="font-mono text-[10px] tracking-[0.14em] uppercase text-workshop-subtle">
+                      SEPATU LAIN DALAM NOTA INI
+                    </p>
+                    <div className="divide-y divide-workshop-border rounded-md bg-workshop-surface border border-workshop-border">
+                      {order.items
+                        .filter((other) => other.id !== activeItem.id)
+                        .map((other) => (
+                          <button
+                            key={other.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedItemId(other.id);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-workshop-elevated transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-workshop-text truncate">
+                                #{other.item_index} {other.shoe_brand_model}
+                              </p>
+                              <p className="text-xs text-workshop-muted truncate">
+                                {other.services.map(getServiceLabel).join(', ')}
+                              </p>
+                            </div>
+                            <span
+                              className={`font-mono text-[11px] font-semibold shrink-0 ${
+                                other.current_stage === 'READY_FOR_PICKUP' ||
+                                other.current_stage === 'PICKED_UP'
+                                  ? 'text-status-ready'
+                                  : other.approval_status === 'WAITING_APPROVAL'
+                                    ? 'text-status-waiting'
+                                    : 'text-workshop-muted'
+                              }`}
+                            >
+                              {STAGE_LABELS[other.current_stage]} &rarr;
                             </span>
                           </button>
-                        )}
-
-                        {/* Confirmation Guard for Approve */}
-                        {confirmApproveId === item.id ? (
-                          <div className="rounded-xl bg-workshop-surface border border-accent p-4 space-y-3">
-                            <p className="text-xs sm:text-sm text-workshop-text font-medium">
-                              Apakah Anda yakin warna &amp; sketsa sudah sesuai? Persetujuan akan dikunci permanen dan teknisi segera lanjut ke tahap <strong>Finishing</strong>.
-                            </p>
-                            <div className="flex flex-col sm:flex-row gap-2.5">
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleApprove(item)}
-                                className="flex-1 min-h-12 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-                              >
-                                {isBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-                                <span>Ya, Kunci Approval &amp; Lanjut Finishing</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => setConfirmApproveId(null)}
-                                className="min-h-12 px-4 rounded-xl bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-muted cursor-pointer"
-                              >
-                                Kembali
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="space-y-3">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => {
-                                setRevisionOpenId(null);
-                                setConfirmApproveId(item.id);
-                              }}
-                              className="w-full min-h-12 rounded-xl bg-accent hover:bg-accent-hover text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-accent/20 cursor-pointer"
-                            >
-                              <ShieldCheck className="w-5 h-5" />
-                              <span>Setuju, Lanjut Finishing</span>
-                            </button>
-
-                            {/* 2x Revision Cap Enforcement */}
-                            {remainingRevisions > 0 ? (
-                              revisionOpenId === item.id ? (
-                                <div className="rounded-xl bg-workshop-surface border border-workshop-border p-4 space-y-3">
-                                  <label className="block text-xs font-semibold text-workshop-text">
-                                    Tuliskan bagian yang ingin direvisi (Kuota revisi tersisa:{' '}
-                                    {remainingRevisions}x):
-                                  </label>
-                                  <textarea
-                                    rows={3}
-                                    value={revisionNote}
-                                    onChange={(e) => setRevisionNote(e.target.value)}
-                                    placeholder="Contoh: Warna biru navy pada bagian swoosh mohon dibuat sedikit lebih gelap..."
-                                    className="w-full p-3 rounded-xl bg-workshop-elevated border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
-                                  />
-                                  <div className="flex flex-col sm:flex-row gap-2">
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() => handleRequestRevision(item)}
-                                      className="flex-1 min-h-11 rounded-xl bg-status-danger hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
-                                    >
-                                      {isBusy && (
-                                        <Loader2 className="w-4 h-4 animate-spin" />
-                                      )}
-                                      <span>Kirim Permintaan Revisi</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setRevisionOpenId(null);
-                                        setRevisionNote('');
-                                      }}
-                                      className="min-h-11 px-4 rounded-xl bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-muted cursor-pointer"
-                                    >
-                                      Batal
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setConfirmApproveId(null);
-                                    setRevisionOpenId(item.id);
-                                  }}
-                                  className="w-full min-h-12 rounded-xl bg-workshop-surface hover:bg-workshop-border border border-workshop-border text-workshop-text font-semibold text-sm cursor-pointer"
-                                >
-                                  Minta Revisi (Sisa kuota sistem: {remainingRevisions}x)
-                                </button>
-                              )
-                            ) : (
-                              <div className="rounded-xl bg-status-waiting/10 border border-status-waiting/40 p-4 space-y-3">
-                                <p className="text-xs sm:text-sm text-status-waiting font-semibold">
-                                  Batas revisi di sistem (maks. 2x) sudah tercapai. Hubungi Admin untuk revisi lanjutan.
-                                </p>
-                                <a
-                                  href={buildRevisionCapAdminWAUrl(
-                                    order.order_code,
-                                    item.shoe_brand_model
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="w-full min-h-11 rounded-xl bg-workshop-surface hover:bg-workshop-border border border-status-waiting/50 text-workshop-text font-bold text-xs sm:text-sm flex items-center justify-center gap-2"
-                                >
-                                  <MessageCircle className="w-4 h-4 text-status-ready" />
-                                  <span>Hubungi Admin SoleCraft Lab via WhatsApp</span>
-                                </a>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Status Notice if Revision is in Progress */}
-                    {item.approval_status === 'REVISION_REQUESTED' && (
-                      <div className="rounded-xl bg-status-danger/10 border border-status-danger/40 p-4 space-y-1">
-                        <p className="text-xs font-bold text-status-danger uppercase">
-                          Revisi #{item.revision_count}/2 Sedang Dikerjakan Teknisi
-                        </p>
-                        {item.latest_revision_note && (
-                          <p className="text-sm text-workshop-text">
-                            Catatan Anda: &ldquo;{item.latest_revision_note}&rdquo;
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Immutable Approved Stamp */}
-                    {item.approval_status === 'APPROVED' && (
-                      <div className="rounded-xl bg-status-ready/10 border border-status-ready/40 p-3.5 flex items-center gap-2.5 text-xs sm:text-sm text-status-ready font-semibold">
-                        <CheckCircle2 className="w-5 h-5 shrink-0" />
-                        <span>
-                          Sketsa / Cat Dasar disetujui pada{' '}
-                          {formatDateTimeID(item.approved_at)}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Timeline & Photo Gallery */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 border-t border-workshop-border">
-                      <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-workshop-muted mb-3">
-                          Timeline Pengerjaan
-                        </h3>
-                        <StageStepper
-                          workflowType={item.workflow_type}
-                          currentStage={item.current_stage}
-                          approvalStatus={item.approval_status}
-                          stageLogs={item.stage_logs}
-                        />
-                      </div>
-
-                      <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-workshop-muted mb-3">
-                          Dokumentasi Foto ({item.photos?.length || 0})
-                        </h3>
-                        {item.photos && item.photos.length > 0 ? (
-                          <div className="grid grid-cols-3 gap-2">
-                            {item.photos.map((photo) => (
-                              <button
-                                key={photo.id}
-                                type="button"
-                                onClick={() =>
-                                  setLightbox({
-                                    photo,
-                                    title: `${order.order_code} — ${item.shoe_brand_model}`,
-                                  })
-                                }
-                                className="aspect-square rounded-xl overflow-hidden border border-workshop-border bg-black relative group cursor-pointer"
-                              >
-                                <img
-                                  src={photo.public_url}
-                                  alt={STAGE_LABELS[photo.stage]}
-                                  loading="lazy"
-                                  className="w-full h-full object-cover group-hover:scale-105 transition"
-                                />
-                                <span className="absolute inset-x-0 bottom-0 bg-black/75 text-[10px] text-white px-1 py-0.5 truncate">
-                                  {STAGE_LABELS[photo.stage]}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-workshop-muted">
-                            Foto progres akan muncul otomatis saat teknisi mengunggah dokumentasi.
-                          </p>
-                        )}
-                      </div>
+                        ))}
                     </div>
-                  </article>
-                );
-              })}
-            </div>
+                  </div>
+                )}
+              </article>
+            )}
           </div>
         )}
       </main>
+
+      {/* Fixed Bottom Ergonomic Thumb-Zone Approval Dock */}
+      {isWaitingApproval && activeItem && order && (
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-workshop-surface/96 backdrop-blur-md border-t border-workshop-border">
+          <div className="max-w-lg mx-auto px-4 py-3.5 space-y-2.5">
+            {confirmApproveOpen ? (
+              <div className="space-y-3">
+                <p className="text-xs sm:text-sm text-workshop-text leading-relaxed">
+                  Kunci persetujuan untuk <strong>{activeItem.shoe_brand_model}</strong>? Setelah disetujui, teknisi segera masuk tahap <strong>Finishing</strong>.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busyItemId === activeItem.id}
+                    onClick={() => handleApprove(activeItem)}
+                    className="flex-1 min-h-[52px] rounded-md bg-accent hover:bg-accent-hover disabled:opacity-60 text-workshop-bg font-display font-bold text-sm uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {busyItemId === activeItem.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Check className="w-4 h-4 stroke-[2.5]" />
+                    )}
+                    <span>Ya, Kunci &amp; Finishing</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyItemId === activeItem.id}
+                    onClick={() => setConfirmApproveOpen(false)}
+                    className="min-h-[52px] px-4 rounded-md bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-muted hover:text-workshop-text cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={busyItemId === activeItem.id}
+                  onClick={() => {
+                    setRevisionSheetOpen(false);
+                    setConfirmApproveOpen(true);
+                  }}
+                  className="w-full min-h-[52px] rounded-md bg-accent hover:bg-accent-hover active:scale-[0.99] text-workshop-bg font-display font-bold text-sm tracking-wide uppercase flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>Setuju, Lanjut Finishing</span>
+                </button>
+
+                {remainingRevisions > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmApproveOpen(false);
+                      setRevisionSheetOpen(true);
+                    }}
+                    className="w-full min-h-12 rounded-md bg-workshop-elevated hover:bg-workshop-border border border-workshop-border text-workshop-text/90 font-medium text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-workshop-muted" />
+                    <span>
+                      Minta Revisi{' '}
+                      <span className="text-workshop-muted">
+                        (Sisa {remainingRevisions}x)
+                      </span>
+                    </span>
+                  </button>
+                ) : (
+                  <div className="rounded-md bg-workshop-elevated border border-status-waiting/40 p-3 space-y-2">
+                    <p className="text-xs text-status-waiting leading-snug">
+                      Batas revisi di sistem (maks. 2x) sudah tercapai. Hubungi Admin untuk revisi lanjutan.
+                    </p>
+                    <a
+                      href={buildRevisionCapAdminWAUrl(
+                        order.order_code,
+                        activeItem.shoe_brand_model
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-11 rounded-md bg-workshop-surface hover:bg-workshop-border border border-workshop-border text-workshop-text font-semibold text-xs flex items-center justify-center gap-2"
+                    >
+                      <MessageCircle className="w-4 h-4 text-status-ready" />
+                      <span>Hubungi Admin SoleCraft Lab via WhatsApp</span>
+                    </a>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Clean Bottom Sheet Modal for Request Revision */}
+      {revisionSheetOpen && activeItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setRevisionSheetOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-workshop-surface border-t sm:border border-workshop-border rounded-t-xl sm:rounded-lg p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-status-danger">
+                  PERMINTAAN REVISI ({remainingRevisions}X TERSISA)
+                </p>
+                <h3 className="font-display text-lg font-bold text-workshop-text">
+                  {activeItem.shoe_brand_model}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRevisionSheetOpen(false)}
+                className="h-10 w-10 rounded-md bg-workshop-elevated flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-workshop-muted">
+                Jelaskan bagian warna atau detail sketsa yang ingin diperbaiki:
+              </label>
+              <textarea
+                rows={4}
+                autoFocus
+                value={revisionNote}
+                onChange={(e) => setRevisionNote(e.target.value)}
+                placeholder="Contoh: Warna biru navy pada bagian swoosh mohon dibuat sedikit lebih gelap..."
+                className="w-full p-3.5 rounded-md bg-workshop-elevated border border-workshop-border text-sm text-workshop-text placeholder:text-workshop-subtle focus:outline-none focus:border-accent"
+              />
+            </div>
+
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                disabled={busyItemId === activeItem.id}
+                onClick={() => handleRequestRevision(activeItem)}
+                className="flex-1 min-h-12 rounded-md bg-status-danger hover:opacity-90 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {busyItemId === activeItem.id && (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
+                <span>Kirim Permintaan Revisi</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRevisionSheetOpen(false)}
+                className="min-h-12 px-4 rounded-md bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-muted cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <PhotoLightbox
         photo={lightbox?.photo || null}

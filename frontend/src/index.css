@@ -2,13 +2,14 @@
 
 @theme {
   --color-workshop-bg: #121212;
-  --color-workshop-surface: #1C1C1C;
-  --color-workshop-elevated: #242424;
-  --color-workshop-border: #2E2E2E;
+  --color-workshop-surface: #1A1A1A;
+  --color-workshop-elevated: #222222;
+  --color-workshop-border: #2B2B2B;
   --color-workshop-text: #F5F5F5;
   --color-workshop-muted: #A3A3A3;
+  --color-workshop-subtle: #6E6E6E;
   --color-accent: #FF5500;
-  --color-accent-hover: #E04A00;
+  --color-accent-hover: #E64D00;
   --color-status-ready: #22C55E;
   --color-status-waiting: #F59E0B;
   --color-status-danger: #EF4444;
@@ -24,9 +25,13 @@
     color: var(--color-workshop-text);
     font-family: var(--font-sans);
     color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  /* Custom subtle dark scrollbars */
+  body {
+    line-height: 1.5;
+  }
+
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -35,12 +40,30 @@
     background: #121212;
   }
   ::-webkit-scrollbar-thumb {
-    background: #2E2E2E;
-    border-radius: 9999px;
+    background: #2B2B2B;
+    border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
     background: #404040;
   }
+}
+
+/* Tactile workshop claim ticket perforated divider */
+.ticket-perforation {
+  background-image: repeating-linear-gradient(
+    to right,
+    #2E2E2E 0,
+    #2E2E2E 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  height: 1px;
+}
+
+/* Subtle dark atelier grid texture for landing & access terminals */
+.atelier-grid-bg {
+  background-image: radial-gradient(rgba(245, 245, 245, 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
 .no-scrollbar::-webkit-scrollbar {

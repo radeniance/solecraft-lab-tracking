@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"solecraft-backend/internal/domain"
 	"solecraft-backend/internal/middleware"
 )
 
@@ -64,5 +66,39 @@ func TestRouterRBACAndScopeGuards(t *testing.T) {
 	r.ServeHTTP(recCrossOrder, reqCrossOrder)
 	if recCrossOrder.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when customer token accesses another order, got %d", recCrossOrder.Code)
+	}
+}
+
+func TestAdminSelfProtectionGuards(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := &AdminHandler{}
+
+	r := gin.New()
+	r.PATCH("/users/:userId", func(c *gin.Context) {
+		c.Set(middleware.ContextStaffUserKey, &domain.User{
+			ID:       1,
+			Username: "admin",
+			Role:     domain.RoleAdmin,
+			IsActive: true,
+		})
+		h.UpdateUser(c)
+	})
+
+	// 1. Self-deactivate blocked
+	reqDeactivate := httptest.NewRequest(http.MethodPatch, "/users/1", bytes.NewBufferString(`{"is_active":false}`))
+	reqDeactivate.Header.Set("Content-Type", "application/json")
+	recDeactivate := httptest.NewRecorder()
+	r.ServeHTTP(recDeactivate, reqDeactivate)
+	if recDeactivate.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when admin tries to deactivate self, got %d", recDeactivate.Code)
+	}
+
+	// 2. Self-demote blocked
+	reqDemote := httptest.NewRequest(http.MethodPatch, "/users/1", bytes.NewBufferString(`{"role":"TECHNICIAN"}`))
+	reqDemote.Header.Set("Content-Type", "application/json")
+	recDemote := httptest.NewRecorder()
+	r.ServeHTTP(recDemote, reqDemote)
+	if recDemote.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when admin tries to demote self, got %d", recDemote.Code)
 	}
 }

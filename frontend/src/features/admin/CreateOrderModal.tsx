@@ -120,23 +120,27 @@ export function CreateOrderModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      <div className="w-full max-w-2xl bg-workshop-surface border border-workshop-border rounded-2xl shadow-2xl my-auto max-h-[92vh] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      onClick={resetAndClose}
+    >
+      <div
+        className="w-full max-w-2xl bg-workshop-surface border border-workshop-border rounded-lg my-auto max-h-[92vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-workshop-border shrink-0">
           <div>
+            <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-accent">
+              {createdOrder ? 'TIKET ORDER TERBIT' : 'NEW DISPATCH ORDER'}
+            </p>
             <h2 className="font-display text-lg font-bold text-workshop-text">
               {createdOrder ? `Order ${createdOrder.order_code} Dibuat` : 'Input Order Baru'}
             </h2>
-            <p className="text-xs text-workshop-muted">
-              {createdOrder
-                ? 'Kirim link tracking ke WhatsApp customer dengan 1 klik'
-                : 'Mendukung 1 atau banyak pasang sepatu dalam 1 kode nota'}
-            </p>
           </div>
           <button
             type="button"
             onClick={resetAndClose}
-            className="min-h-10 min-w-10 rounded-xl bg-workshop-elevated hover:bg-workshop-border flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer"
+            className="h-10 w-10 rounded-md bg-workshop-elevated hover:bg-workshop-border flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -144,38 +148,38 @@ export function CreateOrderModal({
 
         {createdOrder ? (
           <div className="p-6 space-y-5">
-            <div className="rounded-2xl bg-status-ready/10 border border-status-ready/30 p-5 text-center space-y-2">
-              <CheckCircle2 className="w-10 h-10 text-status-ready mx-auto" />
-              <p className="text-xs uppercase tracking-widest text-workshop-muted">
-                Kode Nota Otomatis
+            <div className="rounded-md bg-workshop-elevated border border-workshop-border p-5 text-center space-y-2">
+              <CheckCircle2 className="w-9 h-9 text-status-ready mx-auto" />
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-workshop-subtle">
+                KODE NOTA OTOMATIS
               </p>
               <p className="font-mono text-3xl font-bold text-accent">
                 {createdOrder.order_code}
               </p>
               <p className="text-sm text-workshop-text">
-                {createdOrder.customer_name} &bull; {createdOrder.items.length} Pasang Sepatu
+                {createdOrder.customer_name} · {createdOrder.items.length} Pasang Sepatu
               </p>
-              <p className="text-xs text-workshop-muted">
-                Kode Verifikasi Customer (4 Digit WA):{' '}
-                <span className="font-mono font-bold text-workshop-text">
+              <p className="font-mono text-xs text-workshop-muted">
+                PIN Verifikasi WA:{' '}
+                <strong className="text-workshop-text">
                   {createdOrder.customer_phone_last4}
-                </span>
+                </strong>
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
                 onClick={handleSendCreatedWA}
-                className="flex-1 min-h-12 rounded-xl bg-status-ready hover:opacity-90 text-black font-bold text-sm flex items-center justify-center gap-2 px-4 cursor-pointer"
+                className="flex-1 min-h-12 rounded-md bg-status-ready hover:opacity-90 text-workshop-bg font-display font-bold text-sm uppercase tracking-wide flex items-center justify-center gap-2 px-4 cursor-pointer"
               >
-                <MessageCircle className="w-5 h-5" />
+                <MessageCircle className="w-4 h-4" />
                 <span>Kirim WA Nota &amp; Link Tracking</span>
               </button>
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="min-h-12 px-5 rounded-xl bg-workshop-elevated border border-workshop-border text-sm font-semibold text-workshop-text cursor-pointer"
+                className="min-h-12 px-5 rounded-md bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-text cursor-pointer"
               >
                 Selesai
               </button>
@@ -184,15 +188,14 @@ export function CreateOrderModal({
         ) : (
           <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-5">
             {error && (
-              <div className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-3.5 text-xs sm:text-sm text-status-danger">
+              <div className="rounded-md border-l-2 border-l-status-danger border border-status-danger/35 bg-status-danger/10 p-3.5 text-xs sm:text-sm text-status-danger">
                 {error}
               </div>
             )}
 
-            {/* Customer Info */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-workshop-muted mb-1">
+                <label className="block font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-workshop-muted mb-1.5">
                   Nama Customer *
                 </label>
                 <input
@@ -201,11 +204,11 @@ export function CreateOrderModal({
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="Contoh: Reza Pratama"
-                  className="w-full min-h-11 px-3.5 rounded-xl bg-workshop-elevated border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
+                  className="w-full h-11 px-3.5 rounded-md bg-workshop-elevated border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-workshop-muted mb-1">
+                <label className="block font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-workshop-muted mb-1.5">
                   No. WhatsApp Customer *
                 </label>
                 <input
@@ -214,15 +217,14 @@ export function CreateOrderModal({
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="0812-3456-7890"
-                  className="w-full min-h-11 px-3.5 rounded-xl bg-workshop-elevated border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
+                  className="w-full h-11 px-3.5 rounded-md bg-workshop-elevated border border-workshop-border font-mono text-sm text-workshop-text focus:outline-none focus:border-accent"
                 />
               </div>
             </div>
 
-            {/* Shoe Items */}
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-workshop-muted">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-workshop-muted">
                   Daftar Sepatu ({shoes.length} Pasang)
                 </span>
                 <button
@@ -240,23 +242,23 @@ export function CreateOrderModal({
                 return (
                   <div
                     key={idx}
-                    className="rounded-2xl bg-workshop-elevated border border-workshop-border p-4 space-y-3.5"
+                    className="rounded-md bg-workshop-elevated border border-workshop-border p-4 space-y-3.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-bold text-workshop-text">
+                        <span className="font-display text-sm font-bold text-workshop-text">
                           Sepatu #{idx + 1}
                         </span>
                         <span
-                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          className={`font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-[4px] border ${
                             isCustom
-                              ? 'bg-accent/15 text-accent border-accent/40'
+                              ? 'bg-accent/12 text-accent border-accent/35'
                               : 'bg-workshop-surface text-workshop-muted border-workshop-border'
                           }`}
                         >
                           {isCustom
-                            ? 'Workflow CUSTOM (Wajib Approval Sketsa)'
-                            : 'Workflow REGULAR (Tanpa Gate Approval)'}
+                            ? 'CUSTOM · WAJIB APPROVAL'
+                            : 'REGULAR · TANPA GATE'}
                         </span>
                       </div>
                       {shoes.length > 1 && (
@@ -286,7 +288,7 @@ export function CreateOrderModal({
                             updateShoeField(idx, 'shoe_brand_model', e.target.value)
                           }
                           placeholder="Nike Air Force 1 Low"
-                          className="w-full min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
+                          className="w-full h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                         />
                       </div>
                       <div>
@@ -301,7 +303,7 @@ export function CreateOrderModal({
                             updateShoeField(idx, 'shoe_size', e.target.value)
                           }
                           placeholder="42"
-                          className="w-full min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
+                          className="w-full h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                         />
                       </div>
                       <div>
@@ -316,7 +318,7 @@ export function CreateOrderModal({
                             updateShoeField(idx, 'initial_color', e.target.value)
                           }
                           placeholder="Triple White"
-                          className="w-full min-h-11 px-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
+                          className="w-full h-11 px-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                         />
                       </div>
                     </div>
@@ -325,7 +327,7 @@ export function CreateOrderModal({
                       <label className="block text-[11px] text-workshop-muted mb-1.5">
                         Pilih Layanan (Bisa lebih dari 1) *
                       </label>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap gap-1.5">
                         {SERVICE_CATALOG.map((svc) => {
                           const selected = shoe.services.includes(svc.code);
                           return (
@@ -333,16 +335,15 @@ export function CreateOrderModal({
                               key={svc.code}
                               type="button"
                               onClick={() => toggleService(idx, svc.code)}
-                              className={`min-h-10 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                              className={`h-9 px-3 rounded-[4px] text-xs font-semibold border transition-colors cursor-pointer ${
                                 selected
                                   ? svc.category === 'Custom'
-                                    ? 'bg-accent border-accent text-white'
-                                    : 'bg-workshop-text border-workshop-text text-black'
+                                    ? 'bg-accent border-accent text-workshop-bg font-bold'
+                                    : 'bg-workshop-text border-workshop-text text-workshop-bg font-bold'
                                   : 'bg-workshop-surface border-workshop-border text-workshop-muted hover:text-workshop-text'
                               }`}
                             >
                               {svc.label}
-                              {svc.category === 'Custom' ? ' ★' : ''}
                             </button>
                           );
                         })}
@@ -360,7 +361,7 @@ export function CreateOrderModal({
                           updateShoeField(idx, 'special_notes', e.target.value)
                         }
                         placeholder="Contoh: Swoosh dicat biru navy matte, midsole jangan kena cat"
-                        className="w-full p-3 rounded-xl bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
+                        className="w-full p-3 rounded-md bg-workshop-surface border border-workshop-border text-sm text-workshop-text focus:outline-none focus:border-accent"
                       />
                     </div>
                   </div>
@@ -368,18 +369,18 @@ export function CreateOrderModal({
               })}
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-workshop-border">
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-workshop-border">
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="min-h-11 px-4 rounded-xl bg-workshop-elevated border border-workshop-border text-sm font-semibold text-workshop-muted hover:text-workshop-text cursor-pointer"
+                className="h-11 px-4 rounded-md bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-muted hover:text-workshop-text cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-11 px-6 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white font-semibold text-sm flex items-center gap-2 cursor-pointer"
+                className="h-11 px-5 rounded-md bg-accent hover:bg-accent-hover disabled:opacity-60 text-workshop-bg font-display font-bold text-xs uppercase tracking-wide flex items-center gap-2 cursor-pointer"
               >
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Simpan &amp; Buat Kode Nota</span>
