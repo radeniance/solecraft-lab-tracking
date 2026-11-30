@@ -216,3 +216,63 @@ func TestCustomApprovalGateAndRevisionCap(t *testing.T) {
 		t.Fatalf("expected finishing to unlock after approval, got %v", err)
 	}
 }
+
+func TestAdminStageRevertAndPhotoImmutability(t *testing.T) {
+	customWaiting := OrderItem{
+		WorkflowType:   WorkflowCustom,
+		CurrentStage:   StageSketchBasecoat,
+		ApprovalStatus: ApprovalWaitingApproval,
+		OrderStatus:    OrderStatusActive,
+	}
+	sketchPhoto := ItemPhoto{ID: 10, Stage: StageSketchBasecoat}
+
+	// Technician cannot revert stage
+	if _, _, err := ValidateAdminStageRevert(customWaiting, RoleTechnician, "Salah klik"); !errors.Is(err, ErrForbiddenRole) {
+		t.Fatalf("expected ErrForbiddenRole for technician revert, got %v", err)
+	}
+
+	// Empty reason rejected
+	if _, _, err := ValidateAdminStageRevert(customWaiting, RoleAdmin, "   "); !errors.Is(err, ErrRevertReasonRequired) {
+		t.Fatalf("expected ErrRevertReasonRequired, got %v", err)
+	}
+
+	// Admin CAN revert unapproved SKETCH_BASECOAT -> DEEP_CLEAN, resetting approval_status to PENDING_STAGE
+	prev, nextApp, err := ValidateAdminStageRevert(customWaiting, RoleAdmin, "Teknisi salah pencet saat bengkel rame")
+	if err != nil || prev != StageDeepClean || nextApp != ApprovalPendingStage {
+		t.Fatalf("got (%s, %s, %v), want (DEEP_CLEAN, PENDING_STAGE, nil)", prev, nextApp, err)
+	}
+
+	// Cannot delete the sole photo while WAITING_APPROVAL (must replace instead)
+	if err := ValidatePhotoDelete(customWaiting, sketchPhoto, RoleTechnician, 1); !errors.Is(err, ErrCannotDeleteLastSketch) {
+		t.Fatalf("expected ErrCannotDeleteLastSketch, got %v", err)
+	}
+	// Replace IS allowed while WAITING_APPROVAL
+	if err := ValidatePhotoReplace(customWaiting, sketchPhoto, RoleTechnician); err != nil {
+		t.Fatalf("expected photo replace to succeed while waiting approval, got %v", err)
+	}
+	// Deleting 1 of 2 photos IS allowed while WAITING_APPROVAL
+	if err := ValidatePhotoDelete(customWaiting, sketchPhoto, RoleTechnician, 2); err != nil {
+		t.Fatalf("expected deleting non-last photo to succeed, got %v", err)
+	}
+
+	// Once APPROVED, sketch photo is immutable and SKETCH_BASECOAT cannot revert to DEEP_CLEAN
+	customApproved := customWaiting
+	customApproved.ApprovalStatus = ApprovalApproved
+	if err := ValidatePhotoDelete(customApproved, sketchPhoto, RoleAdmin, 2); !errors.Is(err, ErrPhotoImmutable) {
+		t.Fatalf("expected ErrPhotoImmutable on delete after approval, got %v", err)
+	}
+	if err := ValidatePhotoReplace(customApproved, sketchPhoto, RoleAdmin); !errors.Is(err, ErrPhotoImmutable) {
+		t.Fatalf("expected ErrPhotoImmutable on replace after approval, got %v", err)
+	}
+	if _, _, err := ValidateAdminStageRevert(customApproved, RoleAdmin, "Mundur"); !errors.Is(err, ErrPhotoImmutable) {
+		t.Fatalf("expected ErrPhotoImmutable when reverting approved sketch to deep clean, got %v", err)
+	}
+
+	// Reverting FINISHING -> SKETCH_BASECOAT preserves APPROVED status
+	customFinishing := customApproved
+	customFinishing.CurrentStage = StageFinishing
+	prev2, nextApp2, err := ValidateAdminStageRevert(customFinishing, RoleAdmin, "Belum selesai finishing")
+	if err != nil || prev2 != StageSketchBasecoat || nextApp2 != ApprovalApproved {
+		t.Fatalf("got (%s, %s, %v), want (SKETCH_BASECOAT, APPROVED, nil)", prev2, nextApp2, err)
+	}
+}

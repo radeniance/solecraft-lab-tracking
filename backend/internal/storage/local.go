@@ -33,3 +33,14 @@ func (p *LocalProvider) Upload(_ context.Context, key string, _ string, data []b
 	}
 	return fmt.Sprintf("%s/uploads/%s", p.publicBaseURL, key), nil
 }
+
+func (p *LocalProvider) Delete(_ context.Context, key string) error {
+	if strings.TrimSpace(key) == "" {
+		return nil
+	}
+	fullPath := filepath.Join(p.baseDir, filepath.FromSlash(key))
+	if err := os.Remove(fullPath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("delete local object: %w", err)
+	}
+	return nil
+}

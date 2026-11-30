@@ -57,3 +57,17 @@ func (p *R2Provider) Upload(ctx context.Context, key string, contentType string,
 	}
 	return fmt.Sprintf("%s/%s", p.publicBaseURL, key), nil
 }
+
+func (p *R2Provider) Delete(ctx context.Context, key string) error {
+	if strings.TrimSpace(key) == "" {
+		return nil
+	}
+	_, err := p.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(p.bucketName),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return fmt.Errorf("delete object from r2: %w", err)
+	}
+	return nil
+}

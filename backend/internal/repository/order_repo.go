@@ -657,6 +657,204 @@ func (r *OrderRepository) AddSupplementalPhoto(
 	return r.GetItemDetail(ctx, item.ID)
 }
 
+func (r *OrderRepository) DeleteItemPhoto(
+	ctx context.Context,
+	itemID int64,
+	photoID int64,
+	actorUser domain.User,
+) (string, *domain.OrderItem, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return "", nil, fmt.Errorf("begin delete photo tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	item, err := r.lockItemForUpdate(ctx, tx, itemID)
+	if err != nil {
+		return "", nil, err
+	}
+
+	var photo domain.ItemPhoto
+	err = tx.QueryRow(ctx, `
+		SELECT id, order_item_id, stage, storage_key, public_url, mime_type, size_bytes, uploaded_by, created_at
+		FROM item_photos
+		WHERE id = $1 AND order_item_id = $2
+	`, photoID, item.ID).Scan(
+		&photo.ID, &photo.OrderItemID, &photo.Stage, &photo.StorageKey,
+		&photo.PublicURL, &photo.MimeType, &photo.SizeBytes, &photo.UploadedBy, &photo.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("load target photo: %w", err)
+	}
+
+	var stagePhotoCount int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM item_photos WHERE order_item_id = $1 AND stage = $2
+	`, item.ID, photo.Stage).Scan(&stagePhotoCount); err != nil {
+		return "", nil, fmt.Errorf("count stage photos: %w", err)
+	}
+
+	if err := domain.ValidatePhotoDelete(*item, photo, actorUser.Role, stagePhotoCount); err != nil {
+		return "", nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM item_photos WHERE id = $1 AND order_item_id = $2`, photo.ID, item.ID); err != nil {
+		return "", nil, fmt.Errorf("delete photo row: %w", err)
+	}
+
+	fromStage := string(item.CurrentStage)
+	logNote := fmt.Sprintf("Hapus foto tahap %s", photo.Stage)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO stage_logs (order_item_id, from_stage, to_stage, actor_user_id, note)
+		VALUES ($1, $2, $3, $4, $5)
+	`, item.ID, fromStage, item.CurrentStage, actorUser.ID, logNote); err != nil {
+		return "", nil, fmt.Errorf("log photo delete: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE order_items SET updated_at = NOW() WHERE id = $1`, item.ID); err != nil {
+		return "", nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", nil, fmt.Errorf("commit delete photo tx: %w", err)
+	}
+
+	updated, err := r.GetItemDetail(ctx, item.ID)
+	return photo.StorageKey, updated, err
+}
+
+func (r *OrderRepository) ReplaceItemPhoto(
+	ctx context.Context,
+	itemID int64,
+	photoID int64,
+	actorUser domain.User,
+	uploadFn func(item domain.OrderItem, photoStage domain.Stage) (*storage.UploadedObject, error),
+) (string, *domain.OrderItem, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return "", nil, fmt.Errorf("begin replace photo tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	item, err := r.lockItemForUpdate(ctx, tx, itemID)
+	if err != nil {
+		return "", nil, err
+	}
+
+	var photo domain.ItemPhoto
+	err = tx.QueryRow(ctx, `
+		SELECT id, order_item_id, stage, storage_key, public_url, mime_type, size_bytes, uploaded_by, created_at
+		FROM item_photos
+		WHERE id = $1 AND order_item_id = $2
+	`, photoID, item.ID).Scan(
+		&photo.ID, &photo.OrderItemID, &photo.Stage, &photo.StorageKey,
+		&photo.PublicURL, &photo.MimeType, &photo.SizeBytes, &photo.UploadedBy, &photo.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("load target photo: %w", err)
+	}
+
+	if err := domain.ValidatePhotoReplace(*item, photo, actorUser.Role); err != nil {
+		return "", nil, err
+	}
+
+	uploaded, err := uploadFn(*item, photo.Stage)
+	if err != nil {
+		return "", nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE item_photos
+		SET storage_key = $2,
+		    public_url = $3,
+		    mime_type = $4,
+		    size_bytes = $5,
+		    uploaded_by = $6,
+		    created_at = NOW()
+		WHERE id = $1
+	`, photo.ID, uploaded.StorageKey, uploaded.PublicURL, uploaded.MimeType, uploaded.SizeBytes, actorUser.ID); err != nil {
+		return "", nil, fmt.Errorf("update photo row: %w", err)
+	}
+
+	fromStage := string(item.CurrentStage)
+	logNote := fmt.Sprintf("Ganti foto tahap %s", photo.Stage)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO stage_logs (order_item_id, from_stage, to_stage, actor_user_id, note)
+		VALUES ($1, $2, $3, $4, $5)
+	`, item.ID, fromStage, item.CurrentStage, actorUser.ID, logNote); err != nil {
+		return "", nil, fmt.Errorf("log photo replace: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE order_items SET updated_at = NOW() WHERE id = $1`, item.ID); err != nil {
+		return "", nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", nil, fmt.Errorf("commit replace photo tx: %w", err)
+	}
+
+	updated, err := r.GetItemDetail(ctx, item.ID)
+	return photo.StorageKey, updated, err
+}
+
+func (r *OrderRepository) AdminRevertItemStage(
+	ctx context.Context,
+	itemID int64,
+	actorUser domain.User,
+	reason string,
+) (*domain.OrderItem, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("begin revert stage tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	item, err := r.lockItemForUpdate(ctx, tx, itemID)
+	if err != nil {
+		return nil, err
+	}
+
+	prevStage, nextApproval, err := domain.ValidateAdminStageRevert(*item, actorUser.Role, reason)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE order_items
+		SET current_stage = $2,
+		    approval_status = $3,
+		    pending_wa_event = NULL,
+		    updated_at = NOW()
+		WHERE id = $1
+	`, item.ID, prevStage, nextApproval); err != nil {
+		return nil, fmt.Errorf("revert item stage: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE orders SET updated_at = NOW() WHERE id = $1`, item.OrderID); err != nil {
+		return nil, fmt.Errorf("touch order on revert: %w", err)
+	}
+
+	fromStage := string(item.CurrentStage)
+	auditNote := fmt.Sprintf("[KOREKSI ADMIN] %s", strings.TrimSpace(reason))
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO stage_logs (order_item_id, from_stage, to_stage, actor_user_id, note)
+		VALUES ($1, $2, $3, $4, $5)
+	`, item.ID, fromStage, prevStage, actorUser.ID, auditNote); err != nil {
+		return nil, fmt.Errorf("log stage revert: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit revert stage tx: %w", err)
+	}
+	return r.GetItemDetail(ctx, item.ID)
+}
+
 func (r *OrderRepository) CustomerApprove(
 	ctx context.Context,
 	expectedOrderID int64,

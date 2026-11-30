@@ -78,10 +78,13 @@ var (
 	ErrApprovalRequired     = errors.New("customer approval is required before finishing")
 	ErrPhotoRequired        = errors.New("progress photo is required for sketch basecoat")
 	ErrInvalidApprovalState = errors.New("item is not awaiting customer approval")
-	ErrRevisionLimitReached = errors.New("maximum revision limit reached")
-	ErrRevisionNoteRequired = errors.New("revision note is required")
-	ErrOrderCancelled       = errors.New("order has been cancelled")
-	ErrConflict             = errors.New("conflict")
+	ErrRevisionLimitReached       = errors.New("maximum revision limit reached")
+	ErrRevisionNoteRequired       = errors.New("revision note is required")
+	ErrOrderCancelled             = errors.New("order has been cancelled")
+	ErrPhotoImmutable             = errors.New("approved sketch photo is immutable")
+	ErrCannotDeleteLastSketch     = errors.New("cannot delete the sole sketch photo while awaiting approval")
+	ErrRevertReasonRequired       = errors.New("revert reason is required")
+	ErrConflict                   = errors.New("conflict")
 )
 
 type User struct {

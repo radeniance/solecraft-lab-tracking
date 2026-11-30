@@ -119,6 +119,91 @@ func NextStage(workflow WorkflowType, current Stage) (Stage, bool) {
 	return "", false
 }
 
+func PrevStage(workflow WorkflowType, current Stage) (Stage, bool) {
+	seq := StagesForWorkflow(workflow)
+	for i, s := range seq {
+		if s == current && i > 0 {
+			return seq[i-1], true
+		}
+	}
+	return "", false
+}
+
+// ValidateAdminStageRevert enforces admin-only 1-step correction rollback
+// while protecting already-approved custom gates from accidental erasure.
+func ValidateAdminStageRevert(item OrderItem, actorRole Role, reason string) (Stage, ApprovalStatus, error) {
+	if actorRole != RoleAdmin {
+		return "", "", ErrForbiddenRole
+	}
+	if item.OrderStatus == OrderStatusCancelled {
+		return "", "", ErrOrderCancelled
+	}
+	if strings.TrimSpace(reason) == "" {
+		return "", "", ErrRevertReasonRequired
+	}
+
+	prevStage, ok := PrevStage(item.WorkflowType, item.CurrentStage)
+	if !ok {
+		return "", "", fmt.Errorf("%w: item is already at initial stage %s", ErrInvalidTransition, item.CurrentStage)
+	}
+
+	nextApproval := item.ApprovalStatus
+	if item.WorkflowType == WorkflowCustom && item.CurrentStage == StageSketchBasecoat {
+		if item.ApprovalStatus == ApprovalApproved {
+			return "", "", ErrPhotoImmutable
+		}
+		// Moving back to DEEP_CLEAN resets pending approval gate cleanly
+		nextApproval = ApprovalPendingStage
+	}
+
+	return prevStage, nextApproval, nil
+}
+
+// IsPhotoImmutable returns true when a photo serves as locked legal/audit evidence
+// of an approved custom paint basecoat.
+func IsPhotoImmutable(item OrderItem, photo ItemPhoto) bool {
+	return item.WorkflowType == WorkflowCustom &&
+		photo.Stage == StageSketchBasecoat &&
+		item.ApprovalStatus == ApprovalApproved
+}
+
+// ValidatePhotoDelete enforces immutability on approved basecoat photos and
+// prevents leaving an active WAITING_APPROVAL gate with zero photos.
+func ValidatePhotoDelete(item OrderItem, photo ItemPhoto, actorRole Role, stagePhotoCount int) error {
+	if item.OrderStatus == OrderStatusCancelled {
+		return ErrOrderCancelled
+	}
+	if item.CurrentStage == StagePickedUp && actorRole != RoleAdmin {
+		return ErrForbiddenRole
+	}
+	if IsPhotoImmutable(item, photo) {
+		return ErrPhotoImmutable
+	}
+	if item.WorkflowType == WorkflowCustom &&
+		item.CurrentStage == StageSketchBasecoat &&
+		photo.Stage == StageSketchBasecoat &&
+		item.ApprovalStatus == ApprovalWaitingApproval &&
+		stagePhotoCount <= 1 {
+		return ErrCannotDeleteLastSketch
+	}
+	return nil
+}
+
+// ValidatePhotoReplace allows swapping an erroneous photo without leaving a 0-photo gap,
+// while still locking already-approved basecoat evidence.
+func ValidatePhotoReplace(item OrderItem, photo ItemPhoto, actorRole Role) error {
+	if item.OrderStatus == OrderStatusCancelled {
+		return ErrOrderCancelled
+	}
+	if item.CurrentStage == StagePickedUp && actorRole != RoleAdmin {
+		return ErrForbiddenRole
+	}
+	if IsPhotoImmutable(item, photo) {
+		return ErrPhotoImmutable
+	}
+	return nil
+}
+
 // ValidateStageTransition enforces the strict backend finite state machine and RBAC rules.
 func ValidateStageTransition(item OrderItem, targetStage Stage, actorRole Role, hasPhoto bool) error {
 	if item.OrderStatus == OrderStatusCancelled {

@@ -70,6 +70,8 @@ func BuildRouter(deps RouterDeps) *gin.Engine {
 			staff.POST("/items/:itemId/advance", deps.WorkshopHandler.AdvanceStage)
 			staff.POST("/items/:itemId/reupload-sketch", deps.WorkshopHandler.ReuploadSketch)
 			staff.POST("/items/:itemId/photos", deps.WorkshopHandler.UploadPhoto)
+			staff.PUT("/items/:itemId/photos/:photoId", deps.WorkshopHandler.ReplacePhoto)
+			staff.DELETE("/items/:itemId/photos/:photoId", deps.WorkshopHandler.DeletePhoto)
 		}
 
 		// Admin Exclusive Routes (403 Forbidden for TECHNICIAN)
@@ -87,6 +89,7 @@ func BuildRouter(deps RouterDeps) *gin.Engine {
 
 			admin.PATCH("/items/:itemId", deps.AdminHandler.UpdateOrderItem)
 			admin.POST("/items/:itemId/pickup", deps.AdminHandler.PickupItem)
+			admin.POST("/items/:itemId/revert", deps.AdminHandler.RevertItemStage)
 
 			admin.POST("/wa-notifications/ack", deps.AdminHandler.AckWANotification)
 

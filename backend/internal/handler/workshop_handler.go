@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"log"
 	"mime/multipart"
 	"net/http"
 	"strconv"
@@ -187,6 +188,81 @@ func (h *WorkshopHandler) UploadPhoto(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Foto progres berhasil ditambahkan",
+		"item":    updated,
+	})
+}
+
+func (h *WorkshopHandler) DeletePhoto(c *gin.Context) {
+	staff := middleware.GetStaffUser(c)
+	if staff == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "UNAUTHORIZED", "message": "Sesi login diperlukan"})
+		return
+	}
+
+	itemID, err := strconv.ParseInt(c.Param("itemId"), 10, 64)
+	photoID, pErr := strconv.ParseInt(c.Param("photoId"), 10, 64)
+	if err != nil || itemID <= 0 || pErr != nil || photoID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_INPUT", "message": "ID sepatu atau foto tidak valid"})
+		return
+	}
+
+	deletedKey, updated, err := h.orders.DeleteItemPhoto(c.Request.Context(), itemID, photoID, *staff)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+
+	// Best-effort cleanup in object storage after DB commit succeeds
+	if deletedKey != "" {
+		if delErr := h.storage.Delete(c.Request.Context(), deletedKey); delErr != nil {
+			log.Printf("warning: failed deleting object %s from storage: %v", deletedKey, delErr)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Foto berhasil dihapus",
+		"item":    updated,
+	})
+}
+
+func (h *WorkshopHandler) ReplacePhoto(c *gin.Context) {
+	staff := middleware.GetStaffUser(c)
+	if staff == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "UNAUTHORIZED", "message": "Sesi login diperlukan"})
+		return
+	}
+
+	itemID, err := strconv.ParseInt(c.Param("itemId"), 10, 64)
+	photoID, pErr := strconv.ParseInt(c.Param("photoId"), 10, 64)
+	if err != nil || itemID <= 0 || pErr != nil || photoID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_INPUT", "message": "ID sepatu atau foto tidak valid"})
+		return
+	}
+
+	fileHeader, err := c.FormFile("photo")
+	if err != nil || fileHeader == nil {
+		respondError(c, domain.ErrPhotoRequired)
+		return
+	}
+
+	uploadFn := func(item domain.OrderItem, photoStage domain.Stage) (*storage.UploadedObject, error) {
+		return storage.UploadValidatedPhoto(c.Request.Context(), h.storage, item.OrderCode, item.ID, photoStage, fileHeader)
+	}
+
+	oldKey, updated, err := h.orders.ReplaceItemPhoto(c.Request.Context(), itemID, photoID, *staff, uploadFn)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+
+	if oldKey != "" {
+		if delErr := h.storage.Delete(c.Request.Context(), oldKey); delErr != nil {
+			log.Printf("warning: failed deleting replaced object %s from storage: %v", oldKey, delErr)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Foto berhasil diganti",
 		"item":    updated,
 	})
 }

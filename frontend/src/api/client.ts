@@ -193,6 +193,23 @@ export const workshopApi = {
       getStaffToken()
     );
   },
+
+  replacePhoto: (itemId: number, photoId: number, photoFile: File) => {
+    const fd = new FormData();
+    fd.append('photo', photoFile);
+    return request<{ message: string; item: OrderItem }>(
+      `/staff/items/${itemId}/photos/${photoId}`,
+      { method: 'PUT', body: fd },
+      getStaffToken()
+    );
+  },
+
+  deletePhoto: (itemId: number, photoId: number) =>
+    request<{ message: string; item: OrderItem }>(
+      `/staff/items/${itemId}/photos/${photoId}`,
+      { method: 'DELETE' },
+      getStaffToken()
+    ),
 };
 
 export const adminApi = {
@@ -270,6 +287,16 @@ export const adminApi = {
     request<{ message: string; item: OrderItem }>(
       `/admin/items/${itemId}/pickup`,
       { method: 'POST' },
+      getStaffToken()
+    ),
+
+  revertItemStage: (itemId: number, reason: string) =>
+    request<{ message: string; item: OrderItem }>(
+      `/admin/items/${itemId}/revert`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
       getStaffToken()
     ),
 

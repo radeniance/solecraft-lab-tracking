@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, Save, X } from 'lucide-react';
 import { adminApi, ApiError } from '../../api/client';
 import {
+  getStageLabel,
   getWorkflowFromServices,
   SERVICE_CATALOG,
-  STAGE_LABELS,
 } from '../../lib/formatters';
 import type { Order, ServiceCode } from '../../types/domain';
 
@@ -196,7 +196,7 @@ export function EditOrderModal({ order, onClose, onSaved }: EditOrderModalProps)
                     <span className="font-display text-sm font-bold text-workshop-text">
                       Sepatu #{item.item_index} ·{' '}
                       <span className="font-mono text-xs font-normal text-workshop-muted">
-                        Tahap: {STAGE_LABELS[item.current_stage]}
+                        Tahap: {getStageLabel(item.current_stage, item.services)}
                       </span>
                     </span>
                     <span
@@ -260,7 +260,7 @@ export function EditOrderModal({ order, onClose, onSaved }: EditOrderModalProps)
                       Layanan{' '}
                       {workflowLocked && (
                         <span className="text-status-waiting">
-                          (Tipe workflow terkunci karena sudah melewati Deep Clean)
+                          (Tipe workflow terkunci karena sudah melewati tahap Deep Clean / Treatment)
                         </span>
                       )}
                     </label>

@@ -22,11 +22,12 @@ import type { ItemPhoto, OrderItem, PublicOrder } from '../../types';
 import {
   formatDateTimeID,
   getServiceLabel,
-  STAGE_LABELS,
+  getStageLabel,
 } from '../../lib/formatters';
 import { buildRevisionCapAdminWAUrl } from '../../lib/whatsappTemplates';
 import { StageStepper } from '../../components/ui/StageStepper';
 import { PhotoLightbox } from '../../components/ui/PhotoLightbox';
+import { SafePhoto } from '../../components/ui/SafePhoto';
 import logoUrl from '../../assets/logo-solecraft.webp';
 
 export function TrackingPage() {
@@ -378,11 +379,29 @@ export function TrackingPage() {
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="inline-flex items-center gap-2 text-workshop-muted">
                     <span className="w-2 h-2 rounded-full bg-status-ready" />
-                    <span className="text-workshop-text font-semibold">
-                      {order.summary.ready_for_pickup + order.summary.picked_up} dari{' '}
-                      {order.summary.total_items}
-                    </span>{' '}
-                    pasang sepatu siap diambil
+                    {order.summary.total_items > 0 &&
+                    order.summary.picked_up === order.summary.total_items ? (
+                      <>
+                        <span className="text-status-ready font-semibold">
+                          Semua sepatu ({order.summary.picked_up}/{order.summary.total_items})
+                        </span>{' '}
+                        telah diambil
+                      </>
+                    ) : order.summary.picked_up > 0 ? (
+                      <>
+                        <span className="text-workshop-text font-semibold">
+                          {order.summary.ready_for_pickup} siap diambil
+                        </span>{' '}
+                        · {order.summary.picked_up} dari {order.summary.total_items} sudah diambil
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-workshop-text font-semibold">
+                          {order.summary.ready_for_pickup} dari {order.summary.total_items}
+                        </span>{' '}
+                        pasang sepatu siap diambil
+                      </>
+                    )}
                   </span>
                   {order.summary.waiting_approval > 0 && (
                     <span className="font-mono text-[10px] font-bold tracking-[0.08em] uppercase text-status-waiting">
@@ -505,9 +524,10 @@ export function TrackingPage() {
                       }
                       className="relative w-full aspect-[4/3] rounded-lg overflow-hidden bg-workshop-surface block group cursor-pointer"
                     >
-                      <img
+                      <SafePhoto
                         src={featuredPhoto.public_url}
-                        alt={STAGE_LABELS[featuredPhoto.stage]}
+                        alt={getStageLabel(featuredPhoto.stage, activeItem.services)}
+                        variant="featured"
                         className="w-full h-full object-cover group-hover:scale-[1.01] transition-transform duration-300"
                       />
                       <span className="absolute top-3 right-3 h-9 w-9 rounded-md bg-black/65 backdrop-blur-sm text-workshop-text flex items-center justify-center">
@@ -515,7 +535,7 @@ export function TrackingPage() {
                       </span>
                       <span className="absolute bottom-3 left-3 px-2.5 py-1 rounded-[4px] bg-black/72 backdrop-blur-sm font-mono text-[10px] tracking-[0.1em] uppercase text-workshop-text flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-accent" />
-                        {STAGE_LABELS[featuredPhoto.stage]}
+                        {getStageLabel(featuredPhoto.stage, activeItem.services)}
                       </span>
                     </button>
 
@@ -533,10 +553,11 @@ export function TrackingPage() {
                             }
                             className="w-16 h-16 rounded-md overflow-hidden bg-workshop-surface border border-workshop-border shrink-0 cursor-pointer"
                           >
-                            <img
+                            <SafePhoto
                               src={photo.public_url}
-                              alt={STAGE_LABELS[photo.stage]}
+                              alt={getStageLabel(photo.stage, activeItem.services)}
                               loading="lazy"
+                              variant="thumbnail"
                               className="w-full h-full object-cover"
                             />
                           </button>
@@ -584,7 +605,7 @@ export function TrackingPage() {
                         STATUS
                       </p>
                       <p className="text-sm font-semibold text-accent mt-0.5 truncate">
-                        {STAGE_LABELS[activeItem.current_stage]}
+                        {getStageLabel(activeItem.current_stage, activeItem.services)}
                       </p>
                     </div>
                   </div>
@@ -594,6 +615,7 @@ export function TrackingPage() {
                     workflowType={activeItem.workflow_type}
                     currentStage={activeItem.current_stage}
                     approvalStatus={activeItem.approval_status}
+                    services={activeItem.services}
                     compact
                   />
                 </div>
@@ -636,6 +658,7 @@ export function TrackingPage() {
                     workflowType={activeItem.workflow_type}
                     currentStage={activeItem.current_stage}
                     approvalStatus={activeItem.approval_status}
+                    services={activeItem.services}
                     stageLogs={activeItem.stage_logs}
                   />
                 </div>
@@ -677,7 +700,7 @@ export function TrackingPage() {
                                     : 'text-workshop-muted'
                               }`}
                             >
-                              {STAGE_LABELS[other.current_stage]} &rarr;
+                              {getStageLabel(other.current_stage, other.services)} &rarr;
                             </span>
                           </button>
                         ))}
@@ -849,6 +872,7 @@ export function TrackingPage() {
       <PhotoLightbox
         photo={lightbox?.photo || null}
         shoeTitle={lightbox?.title}
+        services={activeItem?.services}
         onClose={() => setLightbox(null)}
       />
     </div>

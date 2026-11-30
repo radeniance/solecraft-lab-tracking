@@ -25,8 +25,14 @@ func respondError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "PHOTO_REQUIRED", "message": "Wajib mengunggah foto progres untuk tahap Sketsa / Cat Dasar"})
 	case errors.Is(err, domain.ErrRevisionNoteRequired):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "REVISION_NOTE_REQUIRED", "message": "Catatan revisi wajib diisi"})
+	case errors.Is(err, domain.ErrRevertReasonRequired):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "REVERT_REASON_REQUIRED", "message": "Alasan koreksi tahap wajib diisi"})
 	case errors.Is(err, domain.ErrInvalidInput):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_INPUT", "message": err.Error()})
+	case errors.Is(err, domain.ErrPhotoImmutable):
+		c.JSON(http.StatusConflict, gin.H{"error": "PHOTO_IMMUTABLE", "message": "Bukti foto Sketsa / Cat Dasar yang sudah disetujui customer terkunci permanen"})
+	case errors.Is(err, domain.ErrCannotDeleteLastSketch):
+		c.JSON(http.StatusConflict, gin.H{"error": "LAST_SKETCH_PHOTO", "message": "Tidak bisa menghapus satu-satunya foto saat menunggu approval. Gunakan fitur Ganti Foto."})
 	case errors.Is(err, domain.ErrApprovalRequired):
 		c.JSON(http.StatusConflict, gin.H{"error": "APPROVAL_REQUIRED", "message": "Sepatu belum disetujui customer. Tahap Finishing masih terkunci."})
 	case errors.Is(err, domain.ErrInvalidTransition):

@@ -1,5 +1,5 @@
-import type { ApprovalStatus, Stage, WorkflowType } from '../../types/domain';
-import { STAGE_LABELS } from '../../lib/formatters';
+import type { ApprovalStatus, ServiceCode, Stage, WorkflowType } from '../../types/domain';
+import { getStageLabel } from '../../lib/formatters';
 
 export function WorkflowBadge({ workflow }: { workflow: WorkflowType }) {
   return (
@@ -15,7 +15,13 @@ export function WorkflowBadge({ workflow }: { workflow: WorkflowType }) {
   );
 }
 
-export function StageBadge({ stage }: { stage: Stage }) {
+export function StageBadge({
+  stage,
+  services,
+}: {
+  stage: Stage;
+  services?: ServiceCode[];
+}) {
   const dotColor =
     stage === 'READY_FOR_PICKUP' || stage === 'PICKED_UP'
       ? 'bg-status-ready'
@@ -35,7 +41,7 @@ export function StageBadge({ stage }: { stage: Stage }) {
       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-semibold border ${textTone}`}
     >
       <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
-      {STAGE_LABELS[stage]}
+      {getStageLabel(stage, services)}
     </span>
   );
 }

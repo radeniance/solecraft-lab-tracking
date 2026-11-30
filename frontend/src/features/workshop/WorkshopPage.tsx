@@ -3,26 +3,35 @@ import {
   AlertTriangle,
   ArrowRight,
   Camera,
+  Check,
   CheckCircle2,
   ImagePlus,
   Loader2,
   Lock,
   RefreshCw,
+  RotateCcw,
   Search,
+  X,
 } from 'lucide-react';
 import { StaffTopBar } from '../../components/layout/StaffTopBar';
 import { ApprovalBadge, StageBadge, WorkflowBadge } from '../../components/ui/Badges';
 import { PhotoLightbox } from '../../components/ui/PhotoLightbox';
+import { SafePhoto } from '../../components/ui/SafePhoto';
 import { StageStepper } from '../../components/ui/StageStepper';
 import { adminApi, ApiError, workshopApi } from '../../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { compressWorkshopPhoto } from '../../lib/imageCompression';
+import {
+  compressWorkshopPhoto,
+  type CompressedImageResult,
+} from '../../lib/imageCompression';
 import {
   formatFileSize,
   formatRelativeTimeID,
   getNextStage,
+  getStageLabel,
+  isPhotoImmutable,
+  isSoleWaitingSketchPhoto,
   SERVICE_LABELS,
-  STAGE_LABELS,
 } from '../../lib/formatters';
 import type { ItemPhoto, OrderItem, Stage } from '../../types/domain';
 
@@ -40,7 +49,7 @@ const FILTER_TABS: Array<{ key: FilterTab; label: string }> = [
   { key: 'ALL', label: 'Semua Aktif' },
   { key: 'REVISION_REQUESTED', label: 'Perlu Revisi' },
   { key: 'RECEIVED', label: 'Diterima' },
-  { key: 'DEEP_CLEAN', label: 'Deep Clean' },
+  { key: 'DEEP_CLEAN', label: 'Deep Clean / Treatment' },
   { key: 'SKETCH_BASECOAT', label: 'Sketsa / Cat Dasar' },
   { key: 'FINISHING', label: 'Finishing' },
   { key: 'DRYING_QC', label: 'Pengeringan & QC' },
@@ -50,7 +59,14 @@ const FILTER_TABS: Array<{ key: FilterTab; label: string }> = [
 type PendingCameraAction =
   | { kind: 'advance'; item: OrderItem; targetStage: Stage }
   | { kind: 'reupload-sketch'; item: OrderItem }
-  | { kind: 'add-photo'; item: OrderItem };
+  | { kind: 'add-photo'; item: OrderItem }
+  | { kind: 'replace-photo'; item: OrderItem; photo: ItemPhoto };
+
+interface PhotoPreviewState {
+  action: PendingCameraAction;
+  compressed: CompressedImageResult;
+  previewUrl: string;
+}
 
 export function WorkshopPage() {
   const { user } = useAuth();
@@ -61,9 +77,18 @@ export function WorkshopPage() {
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
   const [busyStatus, setBusyStatus] = useState<string>('');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [lightboxPhoto, setLightboxPhoto] = useState<{
+
+  // Layer 1: Preview & Confirmation modals before any write hits R2 / DB
+  const [photoPreview, setPhotoPreview] = useState<PhotoPreviewState | null>(null);
+  const [stageConfirm, setStageConfirm] = useState<{
+    item: OrderItem;
+    targetStage: Stage;
+  } | null>(null);
+
+  // Layer 2: Lightbox with staff Replace / Delete photo actions
+  const [lightboxState, setLightboxState] = useState<{
+    item: OrderItem;
     photo: ItemPhoto;
-    title: string;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -78,6 +103,15 @@ export function WorkshopPage() {
     const t = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Clean up object URLs on preview change or unmount
+  useEffect(() => {
+    return () => {
+      if (photoPreview?.previewUrl) {
+        URL.revokeObjectURL(photoPreview.previewUrl);
+      }
+    };
+  }, [photoPreview]);
 
   const fetchQueue = useCallback(async () => {
     setLoading(true);
@@ -107,7 +141,7 @@ export function WorkshopPage() {
     return () => clearTimeout(timer);
   }, [fetchQueue]);
 
-  const replaceItem = (updated: OrderItem) => {
+  const replaceItemInList = (updated: OrderItem) => {
     setItems((prev) =>
       prev
         .map((it) => (it.id === updated.id ? { ...it, ...updated } : it))
@@ -123,65 +157,93 @@ export function WorkshopPage() {
     }
   };
 
+  // Step 2 of 3-tap flow: compress locally & show preview BEFORE uploading
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawFile = e.target.files?.[0];
     const action = pendingActionRef.current;
     pendingActionRef.current = null;
     if (!rawFile || !action) return;
 
-    const item = action.item;
-    setBusyItemId(item.id);
-    setBusyStatus(`Mengompres foto (${formatFileSize(rawFile.size)})...`);
+    setBusyItemId(action.item.id);
+    setBusyStatus(`Menyiapkan preview (${formatFileSize(rawFile.size)})...`);
 
     try {
       const compressed = await compressWorkshopPhoto(rawFile);
-      setBusyStatus(
-        `Mengunggah ${formatFileSize(compressed.compressedBytes)} (dari ${formatFileSize(
-          compressed.originalBytes
-        )})...`
-      );
-
-      if (action.kind === 'advance') {
-        const res = await workshopApi.advanceItem(item.id, action.targetStage, {
-          photo: compressed.file,
-        });
-        replaceItem(res.item);
-        showToast(
-          'success',
-          `${item.order_code} lanjut ke ${STAGE_LABELS[action.targetStage]} (${formatFileSize(
-            compressed.compressedBytes
-          )})`
-        );
-      } else if (action.kind === 'reupload-sketch') {
-        const res = await workshopApi.reuploadSketch(item.id, compressed.file);
-        replaceItem(res.item);
-        showToast(
-          'success',
-          `Foto revisi ${item.order_code} terkirim. Menunggu approval customer.`
-        );
-      } else {
-        const res = await workshopApi.uploadPhoto(item.id, compressed.file);
-        replaceItem(res.item);
-        showToast('success', `Foto tambahan ${item.order_code} tersimpan.`);
-      }
+      const previewUrl = URL.createObjectURL(compressed.file);
+      setLightboxState(null);
+      setPhotoPreview({ action, compressed, previewUrl });
     } catch (err) {
-      showToast('error', err instanceof ApiError ? err.message : 'Gagal unggah foto');
+      showToast('error', err instanceof Error ? err.message : 'Gagal membaca foto');
     } finally {
       setBusyItemId(null);
       setBusyStatus('');
     }
   };
 
-  const handleDirectAdvance = async (item: OrderItem, targetStage: Stage) => {
+  // Step 3 of 3-tap flow: confirmed upload to R2 + DB transition
+  const handleConfirmPhotoAction = async () => {
+    if (!photoPreview) return;
+    const { action, compressed } = photoPreview;
+    const item = action.item;
+
     setBusyItemId(item.id);
-    setBusyStatus(`Memperbarui ke ${STAGE_LABELS[targetStage]}...`);
+    setBusyStatus(`Mengunggah foto ${formatFileSize(compressed.compressedBytes)}...`);
+
+    try {
+      if (action.kind === 'advance') {
+        const res = await workshopApi.advanceItem(item.id, action.targetStage, {
+          photo: compressed.file,
+        });
+        replaceItemInList(res.item);
+        showToast(
+          'success',
+          `${item.order_code} lanjut ke ${getStageLabel(action.targetStage, item.services)} (${formatFileSize(
+            compressed.compressedBytes
+          )})`
+        );
+      } else if (action.kind === 'reupload-sketch') {
+        const res = await workshopApi.reuploadSketch(item.id, compressed.file);
+        replaceItemInList(res.item);
+        showToast(
+          'success',
+          `Foto revisi ${item.order_code} terkirim. Menunggu approval customer.`
+        );
+      } else if (action.kind === 'replace-photo') {
+        const res = await workshopApi.replacePhoto(
+          item.id,
+          action.photo.id,
+          compressed.file
+        );
+        replaceItemInList(res.item);
+        showToast('success', `Foto ${item.order_code} berhasil diganti.`);
+      } else {
+        const res = await workshopApi.uploadPhoto(item.id, compressed.file);
+        replaceItemInList(res.item);
+        showToast('success', `Foto tambahan ${item.order_code} tersimpan.`);
+      }
+      setPhotoPreview(null);
+    } catch (err) {
+      showToast('error', err instanceof ApiError ? err.message : 'Gagal mengunggah foto');
+    } finally {
+      setBusyItemId(null);
+      setBusyStatus('');
+    }
+  };
+
+  const handleConfirmDirectAdvance = async () => {
+    if (!stageConfirm) return;
+    const { item, targetStage } = stageConfirm;
+    const targetLabel = getStageLabel(targetStage, item.services);
+    setBusyItemId(item.id);
+    setBusyStatus(`Memperbarui ke ${targetLabel}...`);
     try {
       const res = await workshopApi.advanceItem(item.id, targetStage);
-      replaceItem(res.item);
+      replaceItemInList(res.item);
       showToast(
         'success',
-        `${item.order_code} (${item.shoe_brand_model}) -> ${STAGE_LABELS[targetStage]}`
+        `${item.order_code} (${item.shoe_brand_model}) -> ${targetLabel}`
       );
+      setStageConfirm(null);
     } catch (err) {
       showToast('error', err instanceof ApiError ? err.message : 'Gagal update tahap');
     } finally {
@@ -190,7 +252,31 @@ export function WorkshopPage() {
     }
   };
 
+  const handleDeletePhoto = async (item: OrderItem, photo: ItemPhoto) => {
+    const confirmed = window.confirm(
+      `Hapus foto tahap ${getStageLabel(photo.stage, item.services)} pada ${item.order_code} (${item.shoe_brand_model})?`
+    );
+    if (!confirmed) return;
+
+    setBusyItemId(item.id);
+    try {
+      const res = await workshopApi.deletePhoto(item.id, photo.id);
+      replaceItemInList(res.item);
+      setLightboxState(null);
+      showToast('success', `Foto ${item.order_code} berhasil dihapus.`);
+    } catch (err) {
+      showToast('error', err instanceof ApiError ? err.message : 'Gagal menghapus foto');
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
   const handleAdminPickup = async (item: OrderItem) => {
+    const confirmed = window.confirm(
+      `Tandai ${item.order_code} (${item.shoe_brand_model}) sudah diambil customer?`
+    );
+    if (!confirmed) return;
+
     setBusyItemId(item.id);
     setBusyStatus('Mencatat serah terima...');
     try {
@@ -208,6 +294,19 @@ export function WorkshopPage() {
   const revisionCount = items.filter(
     (it) => it.approval_status === 'REVISION_REQUESTED'
   ).length;
+
+  const getPreviewActionTitle = (action: PendingCameraAction): string => {
+    switch (action.kind) {
+      case 'advance':
+        return `Kirim Foto & Lanjut ke ${getStageLabel(action.targetStage, action.item.services)}`;
+      case 'reupload-sketch':
+        return 'Kirim Foto Revisi & Minta Approval';
+      case 'replace-photo':
+        return `Ganti Foto Tahap ${getStageLabel(action.photo.stage, action.item.services)}`;
+      case 'add-photo':
+        return `Tambah Foto Tahap ${getStageLabel(action.item.current_stage, action.item.services)}`;
+    }
+  };
 
   return (
     <div className="min-h-screen bg-workshop-bg pb-16">
@@ -355,7 +454,7 @@ export function WorkshopPage() {
                         </h2>
                       </div>
                       <div className="text-right shrink-0 space-y-1">
-                        <StageBadge stage={item.current_stage} />
+                        <StageBadge stage={item.current_stage} services={item.services} />
                         <p className="font-mono text-[10px] text-workshop-subtle">
                           {formatRelativeTimeID(item.updated_at)}
                         </p>
@@ -395,6 +494,7 @@ export function WorkshopPage() {
                       workflowType={item.workflow_type}
                       currentStage={item.current_stage}
                       approvalStatus={item.approval_status}
+                      services={item.services}
                       compact
                     />
 
@@ -431,29 +531,38 @@ export function WorkshopPage() {
                       </div>
                     )}
 
-                    {/* Photos Strip */}
+                    {/* Photos Strip (Tap to view, replace, or delete) */}
                     {item.photos && item.photos.length > 0 && (
-                      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                        {item.photos.map((photo) => (
-                          <button
-                            key={photo.id}
-                            type="button"
-                            onClick={() =>
-                              setLightboxPhoto({
-                                photo,
-                                title: `${item.order_code} · ${item.shoe_brand_model}`,
-                              })
-                            }
-                            className="w-16 h-16 rounded-md overflow-hidden border border-workshop-border shrink-0 cursor-pointer"
-                          >
-                            <img
-                              src={photo.public_url}
-                              alt={STAGE_LABELS[photo.stage]}
-                              loading="lazy"
-                              className="w-full h-full object-cover"
-                            />
-                          </button>
-                        ))}
+                      <div className="space-y-1">
+                        <p className="font-mono text-[9px] tracking-[0.1em] uppercase text-workshop-subtle">
+                          FOTO PROGRES (KETUK UNTUK GANTI / HAPUS)
+                        </p>
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                          {item.photos.map((photo) => (
+                            <button
+                              key={photo.id}
+                              type="button"
+                              onClick={() => setLightboxState({ item, photo })}
+                              className="w-16 h-16 rounded-md overflow-hidden border border-workshop-border shrink-0 cursor-pointer relative"
+                            >
+                              <SafePhoto
+                                src={photo.public_url}
+                                alt={getStageLabel(photo.stage, item.services)}
+                                loading="lazy"
+                                variant="thumbnail"
+                                className="w-full h-full object-cover"
+                              />
+                              {isPhotoImmutable(item, photo) && (
+                                <span
+                                  title="Bukti approval terkunci"
+                                  className="absolute top-1 right-1 w-4 h-4 rounded-sm bg-black/75 flex items-center justify-center text-status-ready"
+                                >
+                                  <Lock className="w-2.5 h-2.5" />
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
 
@@ -476,18 +585,14 @@ export function WorkshopPage() {
                         }
                         className="w-full min-h-[52px] rounded-md bg-accent hover:bg-accent-hover disabled:opacity-60 text-workshop-bg font-display font-bold text-sm uppercase tracking-wide flex items-center justify-center gap-2 px-4 cursor-pointer"
                       >
-                        {isBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Camera className="w-4 h-4" />
-                        )}
+                        <Camera className="w-4 h-4" />
                         <span>Foto Ulang Revisi &amp; Minta Approval</span>
                       </button>
                     ) : isWaitingApproval ? (
                       <div className="flex items-center gap-2">
                         <div className="flex-1 min-h-12 rounded-md bg-workshop-surface border border-status-waiting/35 px-3 flex items-center gap-2 text-xs font-medium text-status-waiting">
                           <Lock className="w-4 h-4 shrink-0" />
-                          <span>Finishing terkunci — menunggu persetujuan customer</span>
+                          <span>Finishing terkunci, menunggu persetujuan customer</span>
                         </div>
                         <button
                           type="button"
@@ -512,11 +617,7 @@ export function WorkshopPage() {
                         }
                         className="w-full min-h-[52px] rounded-md bg-accent hover:bg-accent-hover disabled:opacity-60 text-workshop-bg font-display font-bold text-sm uppercase tracking-wide flex items-center justify-center gap-2 px-4 cursor-pointer"
                       >
-                        {isBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Camera className="w-4 h-4" />
-                        )}
+                        <Camera className="w-4 h-4" />
                         <span>Foto Sketsa / Cat Dasar &amp; Kirim Approval</span>
                       </button>
                     ) : item.current_stage === 'READY_FOR_PICKUP' ? (
@@ -557,21 +658,17 @@ export function WorkshopPage() {
                           }
                           className="min-h-[52px] rounded-md bg-accent hover:bg-accent-hover disabled:opacity-60 text-workshop-bg font-display font-bold text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-2 px-3 cursor-pointer"
                         >
-                          {isBusy ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Camera className="w-4 h-4" />
-                          )}
-                          <span>Foto + {STAGE_LABELS[nextStage]}</span>
+                          <Camera className="w-4 h-4" />
+                          <span>Foto + {getStageLabel(nextStage, item.services)}</span>
                         </button>
 
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleDirectAdvance(item, nextStage)}
+                          onClick={() => setStageConfirm({ item, targetStage: nextStage })}
                           className="min-h-[52px] rounded-md bg-workshop-surface hover:bg-workshop-border disabled:opacity-60 border border-workshop-border text-workshop-text font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 px-3 cursor-pointer"
                         >
-                          <span>Lanjut {STAGE_LABELS[nextStage]}</span>
+                          <span>Lanjut {getStageLabel(nextStage, item.services)}</span>
                           <ArrowRight className="w-4 h-4 text-accent" />
                         </button>
                       </div>
@@ -584,10 +681,185 @@ export function WorkshopPage() {
         )}
       </main>
 
+      {/* LAYER 1A: Photo Preview & Confirm Bottom Sheet (3rd Tap) */}
+      {photoPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-black/86 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => {
+            if (busyItemId === null) setPhotoPreview(null);
+          }}
+        >
+          <div
+            className="w-full max-w-lg bg-workshop-surface border-t sm:border border-workshop-border rounded-t-xl sm:rounded-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3.5 border-b border-workshop-border">
+              <div className="min-w-0 pr-3">
+                <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-accent">
+                  CEK HASIL FOTO SEBELUM KIRIM
+                </p>
+                <h3 className="font-display text-base font-bold text-workshop-text truncate">
+                  {photoPreview.action.item.order_code} ·{' '}
+                  {photoPreview.action.item.shoe_brand_model}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={busyItemId !== null}
+                onClick={() => setPhotoPreview(null)}
+                className="h-9 w-9 rounded-md bg-workshop-elevated flex items-center justify-center text-workshop-muted hover:text-workshop-text cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              <div className="relative rounded-md overflow-hidden bg-[#0B0B0B] border border-workshop-border">
+                <img
+                  src={photoPreview.previewUrl}
+                  alt="Preview foto bengkel"
+                  className="w-full max-h-[42vh] object-contain mx-auto"
+                />
+                <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-[4px] bg-black/75 font-mono text-[10px] text-workshop-text">
+                  {formatFileSize(photoPreview.compressed.compressedBytes)} ·{' '}
+                  {photoPreview.compressed.width}×{photoPreview.compressed.height}
+                </span>
+              </div>
+
+              <div className="rounded-md bg-workshop-elevated border-l-2 border-l-accent px-3.5 py-2.5 text-xs text-workshop-text">
+                <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-workshop-muted block">
+                  AKSI YANG AKAN DIJALANKAN
+                </span>
+                <p className="font-semibold text-sm mt-0.5">
+                  {getPreviewActionTitle(photoPreview.action)}
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={busyItemId !== null}
+                  onClick={handleConfirmPhotoAction}
+                  className="w-full min-h-[52px] rounded-md bg-accent hover:bg-accent-hover disabled:opacity-60 text-workshop-bg font-display font-bold text-sm uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {busyItemId !== null ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                  )}
+                  <span>
+                    {busyItemId !== null ? 'Mengunggah...' : 'Ya, Kirim & Lanjutkan'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busyItemId !== null}
+                  onClick={() => {
+                    const retryAction = photoPreview.action;
+                    setPhotoPreview(null);
+                    triggerCameraFor(retryAction);
+                  }}
+                  className="w-full min-h-12 rounded-md bg-workshop-elevated hover:bg-workshop-border border border-workshop-border text-workshop-text font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 text-workshop-muted" />
+                  <span>Foto Ulang</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LAYER 1B: 1-Tap Confirm Sheet for Direct Stage Advance (No Photo) */}
+      {stageConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => {
+            if (busyItemId === null) setStageConfirm(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-workshop-surface border-t sm:border border-workshop-border rounded-t-xl sm:rounded-lg p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-accent">
+                KONFIRMASI UPDATE TAHAP
+              </p>
+              <h3 className="font-display text-lg font-bold text-workshop-text">
+                {stageConfirm.item.order_code} · {stageConfirm.item.shoe_brand_model}
+              </h3>
+              <p className="text-sm text-workshop-muted leading-relaxed pt-1">
+                Pindahkan tahap sepatu ini dari{' '}
+                <strong className="text-workshop-text">
+                  {getStageLabel(stageConfirm.item.current_stage, stageConfirm.item.services)}
+                </strong>{' '}
+                ke{' '}
+                <strong className="text-accent">
+                  {getStageLabel(stageConfirm.targetStage, stageConfirm.item.services)}
+                </strong>
+                ?
+              </p>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busyItemId !== null}
+                onClick={handleConfirmDirectAdvance}
+                className="flex-1 min-h-[52px] rounded-md bg-accent hover:bg-accent-hover disabled:opacity-60 text-workshop-bg font-display font-bold text-sm uppercase tracking-wide flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {busyItemId !== null ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                )}
+                <span>Ya, Lanjutkan</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyItemId !== null}
+                onClick={() => setStageConfirm(null)}
+                className="min-h-[52px] px-4 rounded-md bg-workshop-elevated border border-workshop-border text-xs font-semibold text-workshop-muted hover:text-workshop-text cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LAYER 2: Photo Lightbox with Staff Replace / Delete Controls */}
       <PhotoLightbox
-        photo={lightboxPhoto?.photo || null}
-        shoeTitle={lightboxPhoto?.title}
-        onClose={() => setLightboxPhoto(null)}
+        photo={lightboxState?.photo || null}
+        shoeTitle={
+          lightboxState
+            ? `${lightboxState.item.order_code} · ${lightboxState.item.shoe_brand_model}`
+            : undefined
+        }
+        services={lightboxState?.item.services}
+        onClose={() => setLightboxState(null)}
+        staffControls={
+          lightboxState
+            ? {
+                isImmutable: isPhotoImmutable(lightboxState.item, lightboxState.photo),
+                cannotDeleteLastSketch: isSoleWaitingSketchPhoto(
+                  lightboxState.item,
+                  lightboxState.photo
+                ),
+                busy: busyItemId === lightboxState.item.id,
+                onReplace: () =>
+                  triggerCameraFor({
+                    kind: 'replace-photo',
+                    item: lightboxState.item,
+                    photo: lightboxState.photo,
+                  }),
+                onDelete: () =>
+                  handleDeletePhoto(lightboxState.item, lightboxState.photo),
+              }
+            : undefined
+        }
       />
     </div>
   );

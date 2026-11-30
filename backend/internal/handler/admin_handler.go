@@ -305,6 +305,41 @@ func (h *AdminHandler) PickupItem(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Sepatu ditandai Sudah Diambil", "item": updated})
 }
 
+type revertStageRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+func (h *AdminHandler) RevertItemStage(c *gin.Context) {
+	staff := middleware.GetStaffUser(c)
+	if staff == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "UNAUTHORIZED", "message": "Sesi login diperlukan"})
+		return
+	}
+
+	itemID, err := strconv.ParseInt(c.Param("itemId"), 10, 64)
+	if err != nil || itemID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "INVALID_INPUT", "message": "ID sepatu tidak valid"})
+		return
+	}
+
+	var req revertStageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, domain.ErrRevertReasonRequired)
+		return
+	}
+
+	updated, err := h.orders.AdminRevertItemStage(c.Request.Context(), itemID, *staff, req.Reason)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Tahap pengerjaan berhasil dimundurkan 1 langkah",
+		"item":    updated,
+	})
+}
+
 func (h *AdminHandler) PickupAllOrderItems(c *gin.Context) {
 	staff := middleware.GetStaffUser(c)
 	if staff == nil {

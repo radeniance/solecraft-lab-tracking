@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -14,21 +14,27 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
 } from 'lucide-react';
 import { StaffTopBar } from '../../components/layout/StaffTopBar';
 import { ApprovalBadge, StageBadge, WorkflowBadge } from '../../components/ui/Badges';
 import { PhotoLightbox } from '../../components/ui/PhotoLightbox';
+import { SafePhoto } from '../../components/ui/SafePhoto';
 import { StageStepper } from '../../components/ui/StageStepper';
 import { CreateOrderModal } from './CreateOrderModal';
 import { EditOrderModal } from './EditOrderModal';
 import { StaffSettingsModal } from './StaffSettingsModal';
-import { adminApi, ApiError } from '../../api/client';
+import { adminApi, ApiError, workshopApi } from '../../api/client';
+import { compressWorkshopPhoto } from '../../lib/imageCompression';
 import {
   formatDateTimeID,
+  getPrevStage,
+  getStageLabel,
+  isPhotoImmutable,
+  isSoleWaitingSketchPhoto,
   SERVICE_LABELS,
-  STAGE_LABELS,
 } from '../../lib/formatters';
 import {
   buildApprovalNeededWAUrl,
@@ -63,11 +69,14 @@ export function AdminPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expandedLogs, setExpandedLogs] = useState<Record<number, boolean>>({});
   const [lightbox, setLightbox] = useState<{
+    item: OrderItem;
     photo: ItemPhoto;
     title: string;
   } | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingReplaceRef = useRef<{ item: OrderItem; photo: ItemPhoto } | null>(null);
 
   const showToast = useCallback((type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
@@ -168,6 +177,77 @@ export function AdminPage() {
     }
   };
 
+  const handleRevertItemStage = async (order: Order, item: OrderItem) => {
+    const prevStage = getPrevStage(item.workflow_type, item.current_stage);
+    if (!prevStage) return;
+
+    const currentLabel = getStageLabel(item.current_stage, item.services);
+    const prevLabel = getStageLabel(prevStage, item.services);
+
+    const reason = window.prompt(
+      `Koreksi mundur ${order.order_code} (${item.shoe_brand_model}) dari "${currentLabel}" kembali ke "${prevLabel}"?\n\nTuliskan alasan koreksi (wajib tercatat di log audit):`,
+      'Koreksi salah tekan tahap oleh teknisi'
+    );
+    if (reason === null) return;
+    if (!reason.trim()) {
+      showToast('err', 'Alasan koreksi tahap wajib diisi');
+      return;
+    }
+
+    setBusyKey(`revert-item-${item.id}`);
+    try {
+      await adminApi.revertItemStage(item.id, reason.trim());
+      showToast(
+        'ok',
+        `${order.order_code} (${item.shoe_brand_model}) dikembalikan ke ${prevLabel}`
+      );
+      await fetchOrders();
+    } catch (err) {
+      showToast('err', err instanceof ApiError ? err.message : 'Gagal memundurkan tahap');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAdminDeletePhoto = async (item: OrderItem, photo: ItemPhoto) => {
+    const ok = window.confirm(
+      `Hapus foto tahap ${getStageLabel(photo.stage, item.services)} pada ${item.shoe_brand_model}? File juga akan dihapus dari cloud storage.`
+    );
+    if (!ok) return;
+
+    setBusyKey(`photo-${photo.id}`);
+    try {
+      await workshopApi.deletePhoto(item.id, photo.id);
+      setLightbox(null);
+      showToast('ok', 'Foto berhasil dihapus');
+      await fetchOrders();
+    } catch (err) {
+      showToast('err', err instanceof ApiError ? err.message : 'Gagal menghapus foto');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAdminReplacePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    const target = pendingReplaceRef.current;
+    pendingReplaceRef.current = null;
+    if (!rawFile || !target) return;
+
+    setBusyKey(`photo-${target.photo.id}`);
+    try {
+      const compressed = await compressWorkshopPhoto(rawFile);
+      await workshopApi.replacePhoto(target.item.id, target.photo.id, compressed.file);
+      setLightbox(null);
+      showToast('ok', 'Foto berhasil diganti');
+      await fetchOrders();
+    } catch (err) {
+      showToast('err', err instanceof ApiError ? err.message : 'Gagal mengganti foto');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const telemetryCells: Array<{
     key: AdminQueueTab;
     label: string;
@@ -198,6 +278,14 @@ export function AdminPage() {
   return (
     <div className="min-h-screen bg-workshop-bg pb-16">
       <StaffTopBar active="admin" />
+
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAdminReplacePhotoFile}
+        className="hidden"
+      />
 
       {toast && (
         <div className="fixed bottom-4 inset-x-4 sm:left-auto sm:right-4 sm:w-96 z-40">
@@ -356,6 +444,8 @@ export function AdminPage() {
               );
               const isExpanded = !!expandedLogs[order.id];
 
+              const allPickedUp = totalShoes > 0 && pickedCount === totalShoes;
+
               const leftRail =
                 order.status === 'CANCELLED'
                   ? 'border-l-[3px] border-l-workshop-subtle opacity-70'
@@ -364,7 +454,7 @@ export function AdminPage() {
                     : order.pending_order_wa ||
                         order.items.some((it) => it.pending_wa_event !== null)
                       ? 'border-l-[3px] border-l-accent'
-                      : readyCount > 0
+                      : readyCount > 0 || allPickedUp
                         ? 'border-l-[3px] border-l-status-ready'
                         : 'border-l-[3px] border-l-workshop-border';
 
@@ -390,9 +480,21 @@ export function AdminPage() {
                           <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-[4px] bg-status-danger/12 text-status-danger border border-status-danger/40">
                             DIBATALKAN
                           </span>
+                        ) : allPickedUp ? (
+                          <span className="font-mono text-[11px] font-semibold text-status-ready">
+                            · {pickedCount}/{totalShoes} Selesai (Diambil)
+                          </span>
+                        ) : pickedCount > 0 && readyCount > 0 ? (
+                          <span className="font-mono text-[11px] text-workshop-muted">
+                            · {readyCount} Siap Ambil · {pickedCount}/{totalShoes} Diambil
+                          </span>
+                        ) : pickedCount > 0 ? (
+                          <span className="font-mono text-[11px] text-workshop-muted">
+                            · {pickedCount}/{totalShoes} Diambil
+                          </span>
                         ) : (
                           <span className="font-mono text-[11px] text-workshop-muted">
-                            · {readyCount + pickedCount}/{totalShoes} Siap Ambil
+                            · {readyCount}/{totalShoes} Siap Ambil
                           </span>
                         )}
                       </div>
@@ -515,7 +617,7 @@ export function AdminPage() {
                                 Size {item.shoe_size} · {item.initial_color}
                               </span>
                               <WorkflowBadge workflow={item.workflow_type} />
-                              <StageBadge stage={item.current_stage} />
+                              <StageBadge stage={item.current_stage} services={item.services} />
                               <ApprovalBadge
                                 status={item.approval_status}
                                 revisionCount={item.revision_count}
@@ -623,13 +725,33 @@ export function AdminPage() {
                           className="grid grid-cols-1 md:grid-cols-2 gap-5 pb-4 border-b border-workshop-border last:border-b-0 last:pb-0"
                         >
                           <div>
-                            <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-workshop-subtle mb-3">
-                              RIWAYAT TAHAP · #{item.item_index} {item.shoe_brand_model}
-                            </p>
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                              <p className="font-mono text-[10px] tracking-[0.12em] uppercase text-workshop-subtle">
+                                RIWAYAT TAHAP · #{item.item_index} {item.shoe_brand_model}
+                              </p>
+                              {order.status === 'ACTIVE' &&
+                                getPrevStage(item.workflow_type, item.current_stage) &&
+                                !(
+                                  item.workflow_type === 'CUSTOM' &&
+                                  item.current_stage === 'SKETCH_BASECOAT' &&
+                                  item.approval_status === 'APPROVED'
+                                ) && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey === `revert-item-${item.id}`}
+                                    onClick={() => handleRevertItemStage(order, item)}
+                                    className="h-8 px-2.5 rounded-[4px] bg-workshop-surface hover:bg-workshop-elevated border border-workshop-border text-[11px] font-semibold text-status-waiting flex items-center gap-1 cursor-pointer shrink-0"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Mundurkan 1 Tahap</span>
+                                  </button>
+                                )}
+                            </div>
                             <StageStepper
                               workflowType={item.workflow_type}
                               currentStage={item.current_stage}
                               approvalStatus={item.approval_status}
+                              services={item.services}
                               stageLogs={item.stage_logs}
                             />
                           </div>
@@ -647,15 +769,18 @@ export function AdminPage() {
                                       type="button"
                                       onClick={() =>
                                         setLightbox({
+                                          item,
                                           photo,
                                           title: `${order.order_code} · ${item.shoe_brand_model}`,
                                         })
                                       }
                                       className="w-20 h-20 rounded-md overflow-hidden border border-workshop-border cursor-pointer"
                                     >
-                                      <img
+                                      <SafePhoto
                                         src={photo.public_url}
-                                        alt={STAGE_LABELS[photo.stage]}
+                                        alt={getStageLabel(photo.stage, item.services)}
+                                        loading="lazy"
+                                        variant="thumbnail"
                                         className="w-full h-full object-cover"
                                       />
                                     </button>
@@ -747,7 +872,32 @@ export function AdminPage() {
       <PhotoLightbox
         photo={lightbox?.photo || null}
         shoeTitle={lightbox?.title}
+        services={lightbox?.item.services}
         onClose={() => setLightbox(null)}
+        staffControls={
+          lightbox
+            ? {
+                isImmutable: isPhotoImmutable(lightbox.item, lightbox.photo),
+                cannotDeleteLastSketch: isSoleWaitingSketchPhoto(
+                  lightbox.item,
+                  lightbox.photo
+                ),
+                busy: busyKey === `photo-${lightbox.photo.id}`,
+                onReplace: () => {
+                  pendingReplaceRef.current = {
+                    item: lightbox.item,
+                    photo: lightbox.photo,
+                  };
+                  if (replaceInputRef.current) {
+                    replaceInputRef.current.value = '';
+                    replaceInputRef.current.click();
+                  }
+                },
+                onDelete: () =>
+                  handleAdminDeletePhoto(lightbox.item, lightbox.photo),
+              }
+            : undefined
+        }
       />
     </div>
   );

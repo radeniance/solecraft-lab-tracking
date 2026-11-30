@@ -1,4 +1,4 @@
-import type { ServiceCode, Stage, WorkflowType } from '../types/domain';
+import type { ItemPhoto, OrderItem, ServiceCode, Stage, WorkflowType } from '../types/domain';
 
 export interface ServiceOption {
   code: ServiceCode;
@@ -31,6 +31,46 @@ export const STAGE_LABELS: Record<Stage, string> = {
   READY_FOR_PICKUP: 'Siap Ambil',
   PICKED_UP: 'Sudah Diambil',
 };
+
+const PREP_TREATMENT_SERVICES: ServiceCode[] = ['UNYELLOWING', 'REGLUE_STITCH'];
+const PREP_STAGE_SERVICE_ORDER: ServiceCode[] = [
+  'DEEP_CLEAN',
+  'UNYELLOWING',
+  'REGLUE_STITCH',
+];
+
+export function getPrepStageServices(services?: ServiceCode[]): ServiceCode[] {
+  if (!services || services.length === 0) return [];
+  return PREP_STAGE_SERVICE_ORDER.filter((code) => services.includes(code));
+}
+
+export function getStageLabel(stage: Stage, services?: ServiceCode[]): string {
+  if (stage !== 'DEEP_CLEAN' || !services || services.length === 0) {
+    return STAGE_LABELS[stage];
+  }
+
+  const hasDeepClean = services.includes('DEEP_CLEAN');
+  const hasExtraTreatment = services.some((s) =>
+    PREP_TREATMENT_SERVICES.includes(s)
+  );
+
+  if (hasDeepClean && hasExtraTreatment) {
+    return 'Deep Clean & Treatment';
+  }
+  if (!hasDeepClean && hasExtraTreatment) {
+    return 'Treatment & Perbaikan';
+  }
+  return STAGE_LABELS.DEEP_CLEAN;
+}
+
+export function getPrepStageSubtitle(services?: ServiceCode[]): string | null {
+  const prep = getPrepStageServices(services);
+  const hasExtraTreatment = prep.some((s) =>
+    PREP_TREATMENT_SERVICES.includes(s)
+  );
+  if (!hasExtraTreatment) return null;
+  return prep.map(getServiceLabel).join(' · ');
+}
 
 export const REGULAR_STAGES: Stage[] = [
   'RECEIVED',
@@ -66,6 +106,36 @@ export function getNextStage(workflow: WorkflowType, current: Stage): Stage | nu
     return null;
   }
   return seq[idx + 1];
+}
+
+export function getPrevStage(workflow: WorkflowType, current: Stage): Stage | null {
+  const seq = getWorkflowStages(workflow);
+  const idx = seq.indexOf(current);
+  if (idx <= 0) {
+    return null;
+  }
+  return seq[idx - 1];
+}
+
+export function isPhotoImmutable(item: OrderItem, photo: ItemPhoto): boolean {
+  return (
+    item.workflow_type === 'CUSTOM' &&
+    photo.stage === 'SKETCH_BASECOAT' &&
+    item.approval_status === 'APPROVED'
+  );
+}
+
+export function isSoleWaitingSketchPhoto(item: OrderItem, photo: ItemPhoto): boolean {
+  if (
+    item.workflow_type !== 'CUSTOM' ||
+    item.current_stage !== 'SKETCH_BASECOAT' ||
+    photo.stage !== 'SKETCH_BASECOAT' ||
+    item.approval_status !== 'WAITING_APPROVAL'
+  ) {
+    return false;
+  }
+  const count = (item.photos || []).filter((p) => p.stage === 'SKETCH_BASECOAT').length;
+  return count <= 1;
 }
 
 export function getServiceLabel(code: string): string {

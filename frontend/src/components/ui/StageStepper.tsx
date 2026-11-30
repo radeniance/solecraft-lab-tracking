@@ -1,11 +1,17 @@
 import { Check, Lock } from 'lucide-react';
-import type { ApprovalStatus, Stage, StageLog, WorkflowType } from '../../types/domain';
-import { formatDateTimeID, getWorkflowStages, STAGE_LABELS } from '../../lib/formatters';
+import type { ApprovalStatus, ServiceCode, Stage, StageLog, WorkflowType } from '../../types/domain';
+import {
+  formatDateTimeID,
+  getPrepStageSubtitle,
+  getStageLabel,
+  getWorkflowStages,
+} from '../../lib/formatters';
 
 interface StageStepperProps {
   workflowType: WorkflowType;
   currentStage: Stage;
   approvalStatus: ApprovalStatus;
+  services?: ServiceCode[];
   stageLogs?: StageLog[];
   compact?: boolean;
 }
@@ -14,11 +20,13 @@ export function StageStepper({
   workflowType,
   currentStage,
   approvalStatus,
+  services,
   stageLogs = [],
   compact = false,
 }: StageStepperProps) {
   const stages = getWorkflowStages(workflowType);
   const currentIdx = stages.indexOf(currentStage);
+  const prepSubtitle = getPrepStageSubtitle(services);
 
   if (compact) {
     return (
@@ -38,7 +46,7 @@ export function StageStepper({
                     : 'text-workshop-text font-semibold'
             }
           >
-            {STAGE_LABELS[currentStage]}
+            {getStageLabel(currentStage, services)}
           </span>
         </div>
         <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
@@ -57,7 +65,7 @@ export function StageStepper({
             return (
               <div
                 key={stage}
-                title={STAGE_LABELS[stage]}
+                title={getStageLabel(stage, services)}
                 className={`h-1.5 rounded-[2px] transition-colors ${
                   isDone ? 'bg-status-ready' : isActive ? activeColor : 'bg-workshop-border'
                 }`}
@@ -130,7 +138,7 @@ export function StageStepper({
                         : 'font-normal text-workshop-subtle'
                   }`}
                 >
-                  {STAGE_LABELS[stage]}
+                  {getStageLabel(stage, services)}
                 </span>
                 {stage === 'SKETCH_BASECOAT' && workflowType === 'CUSTOM' && (
                   <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-status-waiting">
@@ -143,6 +151,12 @@ export function StageStepper({
                   </span>
                 )}
               </div>
+
+              {stage === 'DEEP_CLEAN' && prepSubtitle && (
+                <p className="font-mono text-[11px] text-workshop-subtle mt-0.5">
+                  Cakupan: {prepSubtitle}
+                </p>
+              )}
 
               {matchingLog && (
                 <p className="text-xs text-workshop-muted mt-0.5">

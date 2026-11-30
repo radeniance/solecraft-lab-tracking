@@ -25,6 +25,7 @@ type UploadedObject struct {
 
 type Provider interface {
 	Upload(ctx context.Context, key string, contentType string, data []byte) (string, error)
+	Delete(ctx context.Context, key string) error
 }
 
 var allowedMimeToExt = map[string]string{
